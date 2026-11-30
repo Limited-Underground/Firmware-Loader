@@ -39,15 +39,15 @@ Success requires **Update verified**. The summary says **Installed Limited Under
 
 | Message or problem | What to do |
 | --- | --- |
-| **Daily qualification unavailable** or **Windows account not approved** | Contact your test coordinator to check the Loader setup and your assigned Windows account. |
-| **Flash tool unavailable** or **Recovery storage unavailable** | Ask the coordinator to check the package or installation. |
-| **No board found** | Check the assigned board's data cable, then choose the signed release again. Contact the coordinator if it is still missing. |
+| **Daily qualification unavailable** or **Windows account not approved** | Email admin@limitedunderground.com with the message shown, so the Loader setup and your assigned Windows account can be checked. |
+| **Flash tool unavailable** or **Recovery storage unavailable** | Email admin@limitedunderground.com with the message shown, so the package or installation can be checked. |
+| **No board found** | Check the assigned board's data cable, then choose the signed release again. Email admin@limitedunderground.com if it is still missing. |
 | **More than one board connected** | Keep only the assigned board connected, then choose the signed release again. |
-| **Board not approved**, a release refusal, or unexpected board details | Stop and send the visible message to the coordinator. Keep the assigned files together. |
-| Cable drop, failed verification, **Outcome unknown**, or **Recovery review required** | Stop. Do not retry, reset, unplug further or try a restore. Save a support file and contact the coordinator first. |
-| **Stop here** after a stopped attempt | Save a support file and ask the coordinator before another attempt. |
+| **Board not approved**, a release refusal, or unexpected board details | Stop and email the visible message to admin@limitedunderground.com. Keep the assigned files together. |
+| Cable drop, failed verification, **Outcome unknown**, or **Recovery review required** | Stop. Do not retry, reset, unplug further or try a restore. Save a support file and email it to admin@limitedunderground.com first. |
+| **Stop here** after a stopped attempt | Save a support file and email it to admin@limitedunderground.com before another attempt. |
 
-Choose **Save a support file** when available. Review it and send it privately through the agreed test channel, with what happened and when. If it is unavailable during preparation, send the visible message instead. Keep firmware files and board details private.
+Choose **Save a support file** when available. Review it (it contains no ports, serial numbers or MAC addresses), then email it to admin@limitedunderground.com with a short description of what happened and when. If it is unavailable during preparation, email the visible message instead. Keep firmware files and board details private.
 
 ## Restore only when instructed
 

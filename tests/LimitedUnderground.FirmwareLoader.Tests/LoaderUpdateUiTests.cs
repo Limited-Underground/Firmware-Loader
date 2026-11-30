@@ -206,15 +206,26 @@ internal static class LoaderUpdateUiTests
         Require(m.Heading.StartsWith("Outcome unknown", StringComparison.Ordinal) && f.Adapter.Boots == 0, "bad bytes cannot boot or succeed");
         Require(StepCodes(m) == "DDF-" && m.ProgressValue == 0.5, "failed byte check stops at step 3");
         Require(m.NextStep.StartsWith("Do not unplug", StringComparison.Ordinal) && m.CanSaveSupportFile, "unknown outcome: plain next step and support file");
+        RequireContact(m.NextStep, "unknown outcome next step");
+    }
+    // Every message that sends a tester to the support file also gives the one support email address (D-213).
+    private static void RequireContact(string text, string what)
+    {
+        Require(LoaderUpdateWorkflow.SupportEmail == "admin@limitedunderground.com", "support address constant");
+        Require(text.Contains("support file", StringComparison.Ordinal) &&
+            text.Contains("Email the support file and a short description of what happened to admin@limitedunderground.com.", StringComparison.Ordinal),
+            what + " names the support email: " + text);
     }
     private static void Recovery()
     {
         using var f = new HostUpdateEngineTests.Fixture(select: false); f.Journal.MarkUncertain(f.Manifest.ImageDigest);
         var m = Model(f); var p = Panel(m); Select(p); Require(m.CanReviewRecovery && !m.CanStart, "unresolved original requires review");
+        RequireContact(m.NextStep, "unresolved original next step");
         ((Button)p.FindName("RecoveryButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Require(m.CanConfirm && !m.CanStart && m.ActionLabel == "Restore reviewed original", "separate recovery confirmation");
         Render(p, "09-recovery-ready"); Confirm(p); Wait(Start(p));
         Require(m.Heading == "Original restored" && m.Detail.Contains("does not make", StringComparison.Ordinal), "recovery outcome distinct");
         Require(StepCodes(m) == "DDDD" && m.Summary.StartsWith("Restored", StringComparison.Ordinal) && m.NextStep.Contains("support file", StringComparison.Ordinal), "recovery steps and next step"); Render(p, "10-recovered");
+        RequireContact(m.NextStep, "restored next step");
     }
     private static void QualificationRecovery()
     {
@@ -234,6 +245,8 @@ internal static class LoaderUpdateUiTests
             model.NextStep.Contains("separately approved signed release", StringComparison.Ordinal) &&
             !model.CanStart && model.CanSaveSupportFile && !model.CanReviewRecovery,
             "qualification interruption has actionable signed recovery guidance");
+        RequireContact(model.NextStep, "qualification interruption next step");
+        Require(model.NextStep.StartsWith("Do not unplug, retry or reset the board.", StringComparison.Ordinal), "safety wording kept");
         Require(!((Button)panel.FindName("RecoveryButton")).IsEnabled, "unsupported recovery action stays disabled");
         ((Button)panel.FindName("RecoveryButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(preparations == 1 && fixture.Adapter.Writes == 1 && fixture.Journal.HasUnresolvedOperation,

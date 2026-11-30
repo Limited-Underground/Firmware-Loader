@@ -280,6 +280,8 @@ internal static class HostInterruptionTests
                 "retained marker disclosed: " + m.Detail);
             Require(m.NextStep.StartsWith("Stop here.", StringComparison.Ordinal),
                 "retained journal marker cannot recommend a retry");
+            Require(m.NextStep.Contains("admin@limitedunderground.com", StringComparison.Ordinal),
+                "retained journal marker next step names the support email");
         }
     }
 
