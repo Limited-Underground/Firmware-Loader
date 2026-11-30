@@ -7,7 +7,7 @@ internal static class DailyLoaderWorker
 {
     internal const string Argument = "--daily-worker";
     private static readonly QualificationOperationStatus Refused = new(
-        "Qualification setup unavailable", "Ask your test coordinator to check the installed Firmware Loader.", "", false, false);
+        "Qualification setup unavailable", "Ask " + LoaderUpdateWorkflow.SupportAt + " to check the installed Firmware Loader.", "", false, false);
 
     // The worker has no window and keeps no log. Its exit code, shown by Task Scheduler as the task's
     // last result, names the stage that stopped it: 10 + stage for a refused check, 40 + stage for an

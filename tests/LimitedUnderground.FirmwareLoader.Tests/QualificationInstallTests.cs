@@ -150,12 +150,18 @@ internal static class QualificationInstallTests
         return m!;
     }
 
+    // Refusals that used to say "your test coordinator" now give the one support address (D-213).
+    private static void RequireSupportEmail(string detail, string what) =>
+        Require(detail.Contains("support at admin@limitedunderground.com", StringComparison.Ordinal) &&
+            !detail.Contains("test coordinator", StringComparison.Ordinal), what + " names the support email: " + detail);
+
     private static void RefusesOtherBoard()
     {
         using var bench = new Bench();
         Require(bench.Pin.TryPin("00:11:22:33:44:55", new string('A', 64)), "pin another board");
         var prepared = bench.Prepare();
         Require(prepared.Workflow is null && prepared.Heading == "Not board A" && bench.NothingWritten, "other board refused");
+        RequireSupportEmail(prepared.Detail, "other board refusal");
     }
 
     private static void RefusesWithoutPin()
@@ -193,7 +199,9 @@ internal static class QualificationInstallTests
     {
         using var bench = new Bench();
         bench.Helper.Ports = Array.Empty<(string, int, int)>();
-        Require(bench.Prepare().Heading == "No board found", "no board");
+        var none = bench.Prepare();
+        Require(none.Heading == "No board found", "no board");
+        RequireSupportEmail(none.Detail, "no board refusal");
         bench.Helper.Ports = new[] { ("COM10", 0x303A, 0x1001), ("COM11", 0x303A, 0x1001) };
         Require(bench.Prepare().Heading == "More than one board connected", "two boards");
         Require(bench.NothingWritten && !bench.Helper.Commands.Contains("identify"), "nothing read or written");
@@ -273,8 +281,12 @@ internal static class QualificationInstallTests
         var valid = ReadAssignment((approvedBoard, installDigest, restoreDigest));
         int commands = bench.Helper.Commands.Count;
         using (var wrongUser = Connect(valid, "S-1-5-21-100-200-300-1002"))
-            Require(Wait(wrongUser.PrepareAsync(files, CancellationToken.None)).Heading == "Windows account not approved" &&
+        {
+            var refused = Wait(wrongUser.PrepareAsync(files, CancellationToken.None));
+            Require(refused.Heading == "Windows account not approved" &&
                 bench.Helper.Commands.Count == commands && bench.Store is null, "wrong caller refused before store and board");
+            RequireSupportEmail(refused.Detail, "wrong account refusal");
+        }
 
         using (var wrongBoard = Connect(ReadAssignment((anotherBoard, installDigest, restoreDigest))))
             Require(Wait(wrongBoard.PrepareAsync(files, CancellationToken.None)).Heading == "Board not approved",
@@ -335,8 +347,10 @@ internal static class QualificationInstallTests
         using var bench = new Bench();
         var files = QualificationReleaseFiles.TryRead(bench.Folder)!;
         using var missing = bench.AssignedSession();
-        Require(Wait(missing.PrepareAsync(files, CancellationToken.None)).Heading == "Assigned board setup required" &&
+        var setupRequired = Wait(missing.PrepareAsync(files, CancellationToken.None));
+        Require(setupRequired.Heading == "Assigned board setup required" &&
             !bench.Pin.IsPinned && !bench.Helper.Commands.Contains("identify"), "ordinary connection cannot set board A");
+        RequireSupportEmail(setupRequired.Detail, "assigned setup refusal");
 
         var mac = bench.Board.MacOf(Wait(bench.Board.SelectAsync(
             Wait(bench.Board.FindBoardsAsync(CancellationToken.None)).Single(), CancellationToken.None)));

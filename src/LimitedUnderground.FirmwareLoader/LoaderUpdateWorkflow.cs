@@ -90,6 +90,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
     // ---- L9 tester flow: step list, plain summary, next step, support file ----
     // The one tester support contact (D-213). Every message that sends a tester to the support file uses SupportContact.
     internal const string SupportEmail = "admin@limitedunderground.com";
+    internal const string SupportAt = "support at " + SupportEmail;
     internal const string SupportContact = "Email the support file and a short description of what happened to " + SupportEmail + ".";
     internal static readonly string[] StepLabels = { "Check the board", "Write the firmware", "Verify the written bytes", "Check that it starts" };
     public IReadOnlyList<LoaderStep> Steps => BuildSteps();
@@ -285,12 +286,12 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
             HostUpdateState.Verified => "Done. The board is running the new firmware; you can unplug it.",
             HostUpdateState.Recovered => "The previous firmware is back. Save a support file and report the failed install. " + SupportContact,
             HostUpdateState.NoWriteStopped when uncertain || engine.UncertaintyMarkerRetained =>
-                "Stop here. Save a support file and contact your test coordinator before another attempt. " + SupportContact,
+                "Stop here. Save a support file and contact support before another attempt. " + SupportContact,
             HostUpdateState.NoWriteStopped when engine.BindingFault is HostBindingFault.DeviceDisconnected or HostBindingFault.DeviceChanged =>
                 "Nothing was written. Plug the board back in, choose it again and start again.",
             HostUpdateState.NoWriteStopped => "Nothing was written. Save a support file if this happens again. " + SupportContact,
             HostUpdateState.OutcomeUnknown or HostUpdateState.RecoveryReview when IsProduction =>
-                "Do not unplug, retry or reset the board. Save a support file and contact your test coordinator. " + SupportContact + " A restore needs a separately approved signed release.",
+                "Do not unplug, retry or reset the board. Save a support file and contact support. " + SupportContact + " A restore needs a separately approved signed release.",
             HostUpdateState.OutcomeUnknown or HostUpdateState.RecoveryReview =>
                 "Do not unplug, retry or reset the board. Save a support file before doing anything else. " + SupportContact,
             _ => "Choose the board to install on.",
