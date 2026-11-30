@@ -145,6 +145,7 @@ $guide = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'tester-package/README.
 $packagedGuide = [IO.File]::ReadAllText((Join-Path $out 'README.md'))
 $fixtureWarning = "# Unsigned package fixture — do not install or flash" + [char]10 + [char]10
 Assert ($packagedGuide -ceq ($fixtureWarning + $guide)) 'The package did not carry the current tester guide exactly.'
+Assert ($guide.Contains('admin@limitedunderground.com')) 'The tester guide must give the support email address.'
 foreach ($side in 'install','restore') {
     foreach ($leaf in 'release.sig','recovery-image.bin','SUMMARY.txt') {
         Assert (!(Test-Path -LiteralPath (Join-Path $out "firmware/$side/$leaf"))) 'Unexpected private or signature material in fixture.'

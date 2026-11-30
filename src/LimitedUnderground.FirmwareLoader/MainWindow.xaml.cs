@@ -211,7 +211,7 @@ public partial class MainWindow : Window
         }
         catch (Exception)
         {
-            ShowInstallMessage("Preparation stopped", "The board or the flash tool did not respond as expected during preparation. No update was started. Contact your test coordinator with this message and the time it happened.");
+            ShowInstallMessage("Preparation stopped", "The board or the flash tool did not respond as expected during preparation. No update was started. Contact " + LoaderUpdateWorkflow.SupportAt + " with this message and the time it happened.");
         }
         finally
         {
@@ -244,7 +244,7 @@ public partial class MainWindow : Window
             if (worker is null)
             {
                 ShowInstallMessage("Daily qualification unavailable",
-                    $"Ask your test coordinator to check the setup and the Windows account assigned to this PC. Reference: {connection.Reference}.");
+                    $"Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: {connection.Reference}.");
                 return;
             }
             var ready = await worker.PrepareAsync(files, cancellation);
@@ -273,8 +273,8 @@ public partial class MainWindow : Window
         {
             ShowInstallMessage(confirmationSent ? "Outcome unknown" : "Daily qualification unavailable",
                 confirmationSent
-                    ? "Keep the board connected and contact your test coordinator before retrying or restoring."
-                    : "Ask your test coordinator to check the approved MeshTrail setup.");
+                    ? "Keep the board connected and contact " + LoaderUpdateWorkflow.SupportAt + " before retrying or restoring."
+                    : "Ask " + LoaderUpdateWorkflow.SupportAt + " to check the approved MeshTrail setup.");
         }
         finally
         {

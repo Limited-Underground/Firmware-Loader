@@ -227,26 +227,26 @@ internal static class QualificationInstaller
         LoaderDailyAssignment? assignment = null, ProductionAdmissionState? assignedClock = null, string? operatorSid = null)
     {
         if (assignment is not null && !assignment.AllowsOperator(operatorSid))
-            return new(null, "Windows account not approved", "Ask your test coordinator to check the account assigned to this PC.");
+            return new(null, "Windows account not approved", "Ask " + LoaderUpdateWorkflow.SupportAt + " to check the account assigned to this PC.");
         var files = supplied.Snapshot();
         if (files is null)
             return new(null, "Release folder not usable", "Use all four files from the assigned signed release.");
         if (assignment is null ? pin?.IsPinned != true : assignedClock is null)
-            return new(null, "Assigned board setup required", "Ask your test coordinator to set up this PC for the assigned board.");
+            return new(null, "Assigned board setup required", "Ask " + LoaderUpdateWorkflow.SupportAt + " to set up this PC for the assigned board.");
         HostOperationStore store;
         try { store = openStore(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             return new(null, "Recovery storage unavailable",
-                "The Firmware Loader cannot verify its protected recovery storage. Ask your test coordinator to check setup.");
+                "The Firmware Loader cannot verify its protected recovery storage. Ask " + LoaderUpdateWorkflow.SupportAt + " to check setup.");
         }
         using var lease = store.TryAcquire();
         if (lease is null)
             return new(null, "Recovery storage unavailable",
-                "The recovery storage is in use or unavailable. Ask your test coordinator to check the Firmware Loader setup.");
+                "The recovery storage is in use or unavailable. Ask " + LoaderUpdateWorkflow.SupportAt + " to check the Firmware Loader setup.");
         if (store.HasUnresolvedOperation)
             return new(null, "Recovery review required",
-                "An earlier attempt is unresolved. Contact your test coordinator before another install or restore.");
+                "An earlier attempt is unresolved. Contact " + LoaderUpdateWorkflow.SupportAt + " before another install or restore.");
 
         return await PrepareFilesAsync(controller, files, board, pin, () => store, helperSha256, null,
             trustedKey, milliseconds, null, cancellation, assignment, assignedClock).ConfigureAwait(true);
@@ -267,7 +267,7 @@ internal static class QualificationInstaller
 
         var ports = await board.FindBoardsAsync(cancellation).ConfigureAwait(true);
         if (ports.Count == 0)
-            return No("No board found", "Nothing was written. Connect the assigned board with a data-capable USB cable and choose the signed release again. If it is still missing, contact your test coordinator.");
+            return No("No board found", "Nothing was written. Connect the assigned board with a data-capable USB cable and choose the signed release again. If it is still missing, contact " + LoaderUpdateWorkflow.SupportAt + ".");
         if (ports.Count != 1)
             return No("More than one board connected", "Nothing was written. Keep only your assigned board connected, then choose the signed release again.");
         var selection = await board.SelectAsync(ports[0], cancellation).ConfigureAwait(true);
@@ -275,7 +275,7 @@ internal static class QualificationInstaller
         if (assignment is not null)
         {
             if (mac is not { Length: 17 } || !assignment.ContainsBoard(QualificationBoardPin.MacDigest(mac)))
-                return No("Board not approved", "Nothing was written. Use the assigned MeshTrail board or contact your test coordinator.");
+                return No("Board not approved", "Nothing was written. Use the assigned MeshTrail board or contact " + LoaderUpdateWorkflow.SupportAt + ".");
             if (!assignment.AllowsRelease(QualificationBoardPin.MacDigest(mac), files.Manifest))
                 return No("Release not approved for this board", "Nothing was written. Choose the signed release assigned to this board.");
         }
@@ -284,7 +284,7 @@ internal static class QualificationInstaller
             if (pin is null || (!pin.IsPinned && (mac is null || confirmPinThisBoard is null || pythonSha256 is null ||
                 !confirmPinThisBoard() || !pin.TryPin(mac, pythonSha256))))
                 return No("Board A not set", "The qualification release installs only on board A. Board A was not set on this PC.");
-            if (!pin.Matches(mac)) return No("Not board A", "Nothing was written. This PC is set for board A, and the connected board is different. Use the assigned board or contact your test coordinator.");
+            if (!pin.Matches(mac)) return No("Not board A", "Nothing was written. This PC is set for board A, and the connected board is different. Use the assigned board or contact " + LoaderUpdateWorkflow.SupportAt + ".");
         }
 
         if (!QualificationInstall.TryParseChipIdentity(manifest.Text("requiredBootloader"), out var bootOffset, out var bootLength, out _) ||
@@ -303,9 +303,9 @@ internal static class QualificationInstaller
             "production-binding" => "The board is not running the firmware this release expects, or the release files do not match the record. Nothing was written.",
             "signature" => "The signature does not match the owner's key. Nothing was written.",
             "persisted-clock-or-policy" => "This PC's clock is earlier than a previous admission. Nothing was written.",
-            "signer-policy" => "The release expiry or signing policy does not permit this install. Nothing was written. Ask your test coordinator for the matching approved release.",
-            "manifest-binding" or "address-plan" => "This release does not match the supported board or firmware layout. Nothing was written. Ask your test coordinator for the matching approved release.",
-            _ => "The release could not be verified for this board. Nothing was written. Keep the files together and contact your test coordinator.",
+            "signer-policy" => "The release expiry or signing policy does not permit this install. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
+            "manifest-binding" or "address-plan" => "This release does not match the supported board or firmware layout. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
+            _ => "The release could not be verified for this board. Nothing was written. Keep the files together and contact " + LoaderUpdateWorkflow.SupportAt + ".",
         });
 
         if (!controller.TryCreateOfflineBundleInspectionContext(out var context) || context is null)

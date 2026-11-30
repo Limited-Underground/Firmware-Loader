@@ -45,7 +45,7 @@ internal sealed class QualificationOperationSession(LoaderSessionController cont
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
-            status = new("Preparation stopped", "Ask your test coordinator to check this PC and release.", "", false, false);
+            status = new("Preparation stopped", "Ask " + LoaderUpdateWorkflow.SupportAt + " to check this PC and release.", "", false, false);
             return status;
         }
         finally { preparing = false; }

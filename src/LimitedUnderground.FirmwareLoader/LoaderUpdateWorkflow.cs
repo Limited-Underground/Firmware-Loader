@@ -88,6 +88,10 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
     public bool CanCancel => running || engine?.State == HostUpdateState.Ready;
     public bool CanReviewRecovery => !IsProduction && uncertain && !running && selected is not null;
     // ---- L9 tester flow: step list, plain summary, next step, support file ----
+    // The one tester support contact (D-213). Every message that sends a tester to the support file uses SupportContact.
+    internal const string SupportEmail = "admin@limitedunderground.com";
+    internal const string SupportAt = "support at " + SupportEmail;
+    internal const string SupportContact = "Email the support file and a short description of what happened to " + SupportEmail + ".";
     internal static readonly string[] StepLabels = { "Check the board", "Write the firmware", "Verify the written bytes", "Check that it starts" };
     public IReadOnlyList<LoaderStep> Steps => BuildSteps();
     public double ProgressValue => Steps.Count(s => s.Status == LoaderStepStatus.Done) / (double)StepLabels.Length;
@@ -270,26 +274,26 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
     private string NextStepText()
     {
         if (engine is null)
-            return uncertain ? "Do not retry. Save a support file and send it with a description of what happened." :
+            return uncertain ? "Do not retry. Save a support file. " + SupportContact :
                 Choices.Count == 0 ? "Connect one Heltec V4 board and open a signed release." : "Choose the board to install on.";
         return engine.State switch
         {
-            HostUpdateState.Ready when uncertain && !recovery => "An earlier install did not finish. Save a support file before doing anything else.",
+            HostUpdateState.Ready when uncertain && !recovery => "An earlier install did not finish. Save a support file before doing anything else. " + SupportContact,
             HostUpdateState.Ready => "Tick the confirmation box, then press the button to start. Keep the board plugged in.",
             HostUpdateState.Writing or HostUpdateState.Readback or HostUpdateState.BootWait or
             HostUpdateState.Recovering or HostUpdateState.RecoveryReadback or HostUpdateState.RecoveryBootWait =>
                 "Keep the board plugged in until all four steps are done.",
             HostUpdateState.Verified => "Done. The board is running the new firmware; you can unplug it.",
-            HostUpdateState.Recovered => "The previous firmware is back. Save a support file and report the failed install.",
+            HostUpdateState.Recovered => "The previous firmware is back. Save a support file and report the failed install. " + SupportContact,
             HostUpdateState.NoWriteStopped when uncertain || engine.UncertaintyMarkerRetained =>
-                "Stop here. Save a support file and contact your test coordinator before another attempt.",
+                "Stop here. Save a support file and contact support before another attempt. " + SupportContact,
             HostUpdateState.NoWriteStopped when engine.BindingFault is HostBindingFault.DeviceDisconnected or HostBindingFault.DeviceChanged =>
                 "Nothing was written. Plug the board back in, choose it again and start again.",
-            HostUpdateState.NoWriteStopped => "Nothing was written. Save a support file if this happens again.",
+            HostUpdateState.NoWriteStopped => "Nothing was written. Save a support file if this happens again. " + SupportContact,
             HostUpdateState.OutcomeUnknown or HostUpdateState.RecoveryReview when IsProduction =>
-                "Do not unplug, retry or reset the board. Save a support file and contact your test coordinator. A restore needs a separately approved signed release.",
+                "Do not unplug, retry or reset the board. Save a support file and contact support. " + SupportContact + " A restore needs a separately approved signed release.",
             HostUpdateState.OutcomeUnknown or HostUpdateState.RecoveryReview =>
-                "Do not unplug, retry or reset the board. Save a support file and send it before doing anything else.",
+                "Do not unplug, retry or reset the board. Save a support file before doing anything else. " + SupportContact,
             _ => "Choose the board to install on.",
         };
     }
