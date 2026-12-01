@@ -101,7 +101,7 @@ $validationRoot = New-LoaderValidationRun $EvidenceRoot 'LimitedUnderground.Load
 $runId = Split-Path -Leaf $validationRoot
 Write-NewJson (Join-Path $validationRoot 'ownership.json') @{run_id=$runId; created_utc=[DateTime]::UtcNow.ToString('o')}
 
-$names = @('TEMP','TMP','TMPDIR','NUGET_PACKAGES','DOTNET_CLI_HOME','DOTNET_CLI_TELEMETRY_OPTOUT','DOTNET_GENERATE_ASPNET_CERTIFICATE','DOTNET_NOLOGO','DOTNET_SKIP_FIRST_TIME_EXPERIENCE')
+$names = @('TEMP','TMP','TMPDIR','NUGET_PACKAGES','DOTNET_CLI_HOME','DOTNET_CLI_TELEMETRY_OPTOUT','DOTNET_GENERATE_ASPNET_CERTIFICATE','DOTNET_NOLOGO','DOTNET_SKIP_FIRST_TIME_EXPERIENCE','DOTNET_ADD_GLOBAL_TOOLS_TO_PATH')
 $saved = @{}
 $savedPresent = @{}
 foreach ($name in $names) {
@@ -117,6 +117,9 @@ try {
     $env:NUGET_PACKAGES=Join-Path $validationRoot 'packages'; $env:DOTNET_CLI_HOME=Join-Path $validationRoot 'dotnet-home'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false'
     $env:DOTNET_NOLOGO='1'; $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE='1'
+    # I-157: each run uses a new DOTNET_CLI_HOME; without this, .NET's first run adds that run's
+    # tools folder to the Windows user PATH (persistent, not just this process).
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='false'
     $dotnetHost = (Get-Command dotnet -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $sdkInventory = & $dotnetHost --list-sdks
     if ($LASTEXITCODE -ne 0) { throw 'Unable to enumerate installed .NET SDKs.' }

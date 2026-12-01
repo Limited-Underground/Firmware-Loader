@@ -110,12 +110,15 @@ public partial class MainWindow : Window
         InspectionHeading.Focus();
     }
 
-    private const string PreviewFooter = "PREVIEW — INSPECTION ONLY. Firmware installation and recovery are not available.";
+    private const string PreviewFooter = "Nothing is written to a board until you confirm one install of a signed, approved release.";
     private const string QualificationFooter = "QUALIFICATION INSTALL — board A only. This session can write firmware to the connected board after one confirmation.";
 
     private void ClearInspection()
     {
         SafetyFooter.Text = PreviewFooter;
+        dailySupport = null;
+        DailySupportButton.Visibility = Visibility.Collapsed;
+        ShowNextStep(string.Empty);
         UpdatePanel.Invalidate();
         UpdatePanel.Visibility = Visibility.Collapsed;
         InspectionResultPanel.Visibility = Visibility.Collapsed;
@@ -154,7 +157,7 @@ public partial class MainWindow : Window
         SelectedProductName.Text = snapshot.Product.DisplayName;
         SelectedProductDescription.Text = snapshot.Product.Description;
         SelectedProductStatus.Text = snapshot.OfflineBundleInspectionAvailable
-            ? "For qualification, connect only your assigned MeshTrail board and choose Install signed qualification release. Administrator rights are required for legacy board A sessions."
+            ? "Connect only your assigned MeshTrail board, then choose Install signed qualification release. The Loader checks the release and the board first; nothing is written until you confirm."
             : snapshot.Status;
         ContinueButton.IsEnabled = snapshot.OfflineBundleInspectionAvailable;
         InstallReleaseButton.IsEnabled = snapshot.OfflineBundleInspectionAvailable;
@@ -219,14 +222,25 @@ public partial class MainWindow : Window
         }
     }
 
+    // L9 tester flow (D-132 assigned board, standard Windows account). The scheduled worker owns the
+    // board; this window shows each step's message and "what to do now" line, and offers a support
+    // file whenever the attempt ends. Nothing is written before the tester's two explicit answers.
     private async Task RunDailyQualificationAsync()
     {
+        // Setup is checked before the folder dialog so an unprepared PC says so at once.
+        int task = DailyLoaderClient.TaskAccess();
+        if (task != 0)
+        {
+            ShowDailyStop("Daily qualification unavailable",
+                $"Nothing was written. This PC is not set up for your Windows account. Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: T-{task:X8}.", false);
+            return;
+        }
         var dialog = new OpenFolderDialog { Title = "Choose the signed release folder", Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
         var files = QualificationReleaseFiles.TryRead(dialog.FolderName);
         if (files is null)
         {
-            ShowInstallMessage("Release folder not usable", "Choose the assigned signed release folder and keep the four release files together.");
+            ShowDailyStop("Release folder not usable", "Nothing was written. Choose the assigned signed release folder (firmware\\install, or firmware\\restore when told to restore) and keep its four files together: release.json, release.sig, raw.bin and padded.bin.", false);
             return;
         }
 
@@ -237,44 +251,64 @@ public partial class MainWindow : Window
         SafetyFooter.Text = "QUALIFICATION INSTALL — approved MeshTrail boards only. A write requires your confirmation.";
         ShowInstallMessage("Checking the release and board", "Connect only the assigned board and keep it plugged in. The first check after the PC starts can take a few minutes.");
         bool confirmationSent = false;
+        QualificationOperationStatus? last = null;
         try
         {
             var connection = await DailyLoaderClient.ConnectAsync(cancellation);
             await using var worker = connection.Client;
             if (worker is null)
             {
-                ShowInstallMessage("Daily qualification unavailable",
-                    $"Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: {connection.Reference}.");
+                ShowDailyStop("Daily qualification unavailable",
+                    $"Nothing was written. Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: {connection.Reference}.", false);
                 return;
             }
-            var ready = await worker.PrepareAsync(files, cancellation);
+            var ready = last = await worker.PrepareAsync(files, cancellation);
+            if (!ready.CanChooseBoard || ready.BoardLabel is null)
+            {
+                ShowDailyStatus(ready, false);
+                return;
+            }
             ShowInstallMessage(ready.Heading, ready.Detail);
-            if (!ready.CanChooseBoard || ready.BoardLabel is null || MessageBox.Show(this,
+            if (MessageBox.Show(this,
                 $"Choose {ready.BoardLabel} for this attempt. Make sure only the assigned board is connected.",
                 "Choose the board", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+            {
+                ShowDailyCancelled();
                 return;
+            }
 
-            var selected = await worker.SelectBoardAsync(cancellation);
+            var selected = last = await worker.SelectBoardAsync(cancellation);
+            if (!selected.CanConfirm)
+            {
+                ShowDailyStatus(selected, false);
+                return;
+            }
             ShowInstallMessage(selected.Heading, selected.Detail);
-            if (!selected.CanConfirm || MessageBox.Show(this,
+            if (MessageBox.Show(this,
                 selected.ReleaseSummary + "\n\nConfirm this board and signed release for one attempt.",
                 "Confirm firmware update", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            {
+                ShowDailyCancelled();
                 return;
+            }
 
             ShowInstallMessage("Updating the assigned board", "Keep the cable connected while the Loader writes, verifies the firmware and checks startup.");
             confirmationSent = true;
-            var result = await worker.ConfirmAndRunAsync(cancellation);
-            ShowInstallMessage(result.Heading, string.Join("\n", new[] { result.ReleaseSummary, result.Detail }
-                .Where(text => !string.IsNullOrWhiteSpace(text))));
+            var result = last = await worker.ConfirmAndRunAsync(cancellation);
+            ShowDailyStatus(result, true);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or
             TimeoutException or OperationCanceledException or System.Text.Json.JsonException)
         {
-            ShowInstallMessage(confirmationSent ? "Outcome unknown" : "Daily qualification unavailable",
-                confirmationSent
-                    ? "Keep the board connected and contact " + LoaderUpdateWorkflow.SupportAt + " before retrying or restoring."
-                    : "Ask " + LoaderUpdateWorkflow.SupportAt + " to check the approved MeshTrail setup.");
+            if (confirmationSent)
+                ShowDailyStop("Outcome unknown",
+                    "The Loader lost contact with the update after you confirmed it, so the firmware now on the board is unconfirmed. " +
+                    "Do not unplug, retry, reset or restore the board. Save a support file. " + LoaderUpdateWorkflow.SupportContact, true, last);
+            else
+                ShowDailyStop("Daily qualification unavailable",
+                    "Nothing was written. The Loader lost contact with its setup during the check. Choose the signed release again. If it happens again, ask " +
+                    LoaderUpdateWorkflow.SupportAt + " to check the MeshTrail setup on this PC.", false, last);
         }
         finally
         {
@@ -285,6 +319,60 @@ public partial class MainWindow : Window
                 InstallReleaseButton.IsEnabled = ContinueButton.IsEnabled = session.Snapshot.OfflineBundleInspectionAvailable;
             }
         }
+    }
+
+    private Func<DateTimeOffset, string>? dailySupport;
+
+    // A worker status: heading, then the release line and detail, then the bold next step.
+    private void ShowDailyStatus(QualificationOperationStatus status, bool confirmationSent)
+    {
+        ShowInstallMessage(status.Heading, string.Join("\n", new[] { status.ReleaseSummary, status.Detail }
+            .Where(text => !string.IsNullOrWhiteSpace(text))));
+        ShowNextStep(string.IsNullOrWhiteSpace(status.NextStep)
+            ? "If the message above does not say how to fix this, save a support file. " + LoaderUpdateWorkflow.SupportContact
+            : status.NextStep);
+        OfferSupportFile(string.IsNullOrEmpty(status.SupportFile)
+            ? now => LoaderSupportFile.ForMessage(now, LoaderSupportFile.LoaderVersion, status.Heading, status.Detail, confirmationSent)
+            : _ => status.SupportFile);
+    }
+
+    // A stop seen only by this window (setup, connection, folder). The last worker status, if any,
+    // is added to the support file.
+    private void ShowDailyStop(string heading, string detail, bool confirmationSent, QualificationOperationStatus? last = null)
+    {
+        ShowInstallMessage(heading, detail);
+        ShowNextStep(string.Empty);
+        string Own(DateTimeOffset now) => LoaderSupportFile.ForMessage(now, LoaderSupportFile.LoaderVersion, heading, detail, confirmationSent);
+        OfferSupportFile(last is { SupportFile.Length: > 0 }
+            ? now => Own(now) + Environment.NewLine + "Last worker report:" + Environment.NewLine + last.SupportFile
+            : Own);
+    }
+
+    private void ShowDailyCancelled()
+    {
+        ShowInstallMessage("Cancelled — nothing was written", "You stopped before the update started. The board was only read, not changed.");
+        ShowNextStep("To try again, choose Install signed qualification release.");
+        dailySupport = null;
+        DailySupportButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowNextStep(string text)
+    {
+        InstallNextStep.Text = text;
+        InstallNextStep.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OfferSupportFile(Func<DateTimeOffset, string> text)
+    {
+        dailySupport = text;
+        DailySupportButton.Visibility = Visibility.Visible;
+    }
+
+    private void DailySupportButton_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        if (dailySupport is { } text) LoaderUpdatePanel.SaveSupportText(this, text);
     }
 
     private void ShowInstallMessage(string heading, string detail)

@@ -27,6 +27,9 @@ $settings = @{
     NUGET_PACKAGES = Join-Path $evidence 'packages'
     DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
     DOTNET_NOLOGO = '1'
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+    # I-157: keep .NET's first run from adding this run's tools folder to the user PATH.
+    DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
     DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 }
 $prior = @{}

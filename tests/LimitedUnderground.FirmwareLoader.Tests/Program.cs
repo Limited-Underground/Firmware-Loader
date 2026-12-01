@@ -197,7 +197,10 @@ void UiExposesChooserAndDisabledOperation()
     Require(xaml.Contains("Limited Underground Display", StringComparison.Ordinal), "Display choice copy");
     Require(xaml.Contains("x:Name=\"ContinueButton\"", StringComparison.Ordinal), "continue button");
     Require(xaml.Contains("IsEnabled=\"False\"", StringComparison.Ordinal), "disabled continue");
-    Require(xaml.Contains("Firmware installation and recovery are not available", StringComparison.Ordinal), "safety footer");
+    Require(xaml.Contains("Nothing is written to a board until you confirm one install", StringComparison.Ordinal), "safety footer");
+    Require(!xaml.Contains("Firmware installation and recovery are not available", StringComparison.Ordinal), "footer no longer contradicts the install button");
+    Require(xaml.Contains("x:Name=\"DailySupportButton\"", StringComparison.Ordinal) && xaml.Contains("x:Name=\"InstallNextStep\"", StringComparison.Ordinal),
+        "tester flow shows a next step and a support file button");
 
     var codeBehind = File.ReadAllText(Path.Combine(
         repositoryRoot,
@@ -214,6 +217,10 @@ void UiExposesChooserAndDisabledOperation()
     Require(!xaml.Contains("File path", StringComparison.OrdinalIgnoreCase), "path omitted from UI");
     Require(!codeBehind.Contains("Exception.Message", StringComparison.Ordinal), "exception text withheld");
     Require(codeBehind.Contains("session.Dispose();", StringComparison.Ordinal), "window closes session");
+    Require(codeBehind.Contains("ShowDailyCancelled();", StringComparison.Ordinal) && codeBehind.Contains("Cancelled — nothing was written", StringComparison.Ordinal),
+        "tester flow says nothing was written when the tester cancels");
+    Require(!codeBehind.Contains("legacy board A", StringComparison.Ordinal) && !xaml.Contains("Provider not implemented", StringComparison.Ordinal),
+        "no engineering wording on the tester screens");
 }
 
 void SourceContainsNoHardwareMutationAdapter()

@@ -10,7 +10,11 @@ internal sealed class DailyLoaderClient(NamedPipeClientStream pipe) : IAsyncDisp
 {
     internal const string TaskName = "LimitedUnderground.FirmwareLoader.DailyWorker";
 
-    internal static bool HasRegisteredTask() => AccessScheduledTask(start: false) == 0;
+    internal static bool HasRegisteredTask() => TaskAccess() == 0;
+
+    // 0 when this Windows user can open the worker task, otherwise the Windows result code. The same
+    // check ConnectAsync makes before starting it, so a PC without setup says so before any dialog.
+    internal static int TaskAccess() => AccessScheduledTask(start: false);
 
     // The worker creates its endpoint soon after the task starts and waits 30 seconds for this client.
     // Its first reply comes only after it has verified every packaged runtime file, which on a freshly

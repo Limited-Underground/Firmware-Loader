@@ -1,6 +1,5 @@
 using Microsoft.Win32;
 using System.IO;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -27,13 +26,18 @@ public partial class LoaderUpdatePanel : UserControl
     private void Cancel_Click(object sender, RoutedEventArgs e) => Workflow.Cancel();
     private void Recovery_Click(object sender, RoutedEventArgs e) => Workflow.ReviewRecovery();
 
-    internal static string LoaderVersion =>
-        typeof(LoaderUpdatePanel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+    internal static string LoaderVersion => LoaderSupportFile.LoaderVersion;
 
     // The user chooses where the file goes; its contents are fixed fields (LoaderUpdateWorkflow.SupportReport).
     private void Support_Click(object sender, RoutedEventArgs e)
     {
         if (!Workflow.CanSaveSupportFile) return;
+        SaveSupportText(Window.GetWindow(this), now => Workflow.SupportReport(now, LoaderVersion));
+    }
+
+    // Shared by the board A panel and the assigned-board (tester) flow in MainWindow.
+    internal static void SaveSupportText(Window? owner, Func<DateTimeOffset, string> text)
+    {
         var now = DateTimeOffset.UtcNow;
         var dialog = new SaveFileDialog
         {
@@ -43,11 +47,11 @@ public partial class LoaderUpdatePanel : UserControl
             AddExtension = true,
             OverwritePrompt = true,
         };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        try { File.WriteAllText(dialog.FileName, Workflow.SupportReport(now, LoaderVersion)); }
+        if (dialog.ShowDialog(owner) != true) return;
+        try { File.WriteAllText(dialog.FileName, text(now)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(Window.GetWindow(this), "The support file could not be saved there. Choose another folder.",
+            MessageBox.Show(owner!, "The support file could not be saved there. Choose another folder.",
                 "Support file not saved", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

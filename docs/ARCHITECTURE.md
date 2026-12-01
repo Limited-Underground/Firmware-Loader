@@ -4,7 +4,7 @@ This maintained description uses [arc42](https://arc42.org/overview/) and [C4](h
 
 ## 1. Introduction and Goals
 
-Limited Underground Firmware Loader — Preview is one Windows utility for Limited Underground MeshTrail and Limited Underground Display. **Implemented:** production selects a family and inspects a local MeshTrail candidate offline. **Intended, not enabled:** separately accepted installation/recovery for each supported target.
+Limited Underground Firmware Loader — Preview is one Windows utility for Limited Underground MeshTrail and Limited Underground Display. **Implemented:** production selects a family and inspects a local MeshTrail candidate offline, and installs an owner-signed MeshTrail release on an approved Heltec V4 board after one explicit confirmation: board A from an administrator session (L7, L8), or an assigned board from a tester's standard Windows account through the setup-registered worker (D-132, L9). Restoring earlier firmware is a separate signed release on the same path. **Not yet accepted:** publicly trusted installer signing (L11) and the tester flow on a real board.
 
 | Stakeholder | Concern |
 | --- | --- |
@@ -107,7 +107,7 @@ Production signer trust remains empty. Display remains providerless. The default
 2. Current context and read-only candidate stream enter bounded inspection.
 3. Structure/CRC/canonical manifest/image checks produce a fixed outcome.
 4. Exact context/lease is rechecked before publishing successful inspection.
-5. Family/attempt/chooser/close changes invalidate or clear the result; trust and installation remain unavailable.
+5. Family/attempt/chooser/close changes invalidate or clear the result; inspection itself grants no trust or installation.
 
 `FirmwareBundleCandidateInspector` owns one product-neutral candidate schema. The archive must contain exactly `manifest.json`, `image.bin`, and `manifest.sig`; manifest property order and encoding are canonical; archive, manifest, image, signature, identifier, and integer sizes are bounded. The manifest product key must be exactly `opentrail` or `opengauge`.
 
@@ -125,13 +125,19 @@ The WPF composition root enables a single-file chooser only when `OfflineBundleI
 
 Each outcome carries a fixed `OfflineBundleInspectionStatus`. Refusals distinguish a file that could not be read, a non-candidate or unreadable archive, the archive and entry size limits, a damaged archive (CRC-32 or recorded size), a rejected manifest, an image length or SHA-256 integrity failure, an empty signature, a different product, an unsupported target, and a product-session change during inspection. The controller's diagnostic classifier only explains a publication refusal under the same lock; it never grants or widens publication. Refused outcomes still withhold product, target, generation and digest. A published outcome additionally shows the release generation and the verified image SHA-256 as lowercase hexadecimal; displaying a digest grants no signer trust or admission.
 
+### Signed install: tester flow (L9)
+
+A standard-user tester's window never opens the board. `MainWindow` checks that the Windows user can open the `LimitedUnderground.FirmwareLoader.DailyWorker` task, reads the four files of the chosen signed release folder, and talks to the worker (`DailyLoaderWorker`, SYSTEM) over the local pipe. The worker refuses anyone but the assigned Windows account, then `QualificationOperationSession` checks the release signature and record, finds exactly one board, checks that it is the supported chip and that its MAC is on the assignment with this exact release, and reads the board's current bootloader and app checksums. Every board command before confirmation is read-only. The window then asks twice: **Choose the board** and **Confirm firmware update**. Only after both does the worker run the host engine (write, readback, startup check).
+
+Each worker reply carries the heading, the release line, the detail, a plain "what to do now" line and a support file of fixed labelled fields (no ports, serial numbers, MAC addresses or paths). The window offers **Save a support file** whenever an attempt ends, including refusals before preparation and lost contact with the worker; cancelling at either question says nothing was written. A board that is not the supported model is refused as **Board not supported**; a board that stops answering during the read-only checks (cable pulled, port busy, time limit) as **Board did not respond**. Both say nothing was written. The [tester guide](../tools/tester-package/README.md) lists every stop message and what to do.
+
 ### Host-only update and recovery
 
 Tests inject a fake adapter, fixture policy/profile and journal into the actual host engine. Confirmation is one-use; current selection/policy/inspection/cancellation are rechecked before commands and phases. Durable uncertainty precedes possible mutation. Current code may withdraw only the live owner's own marker after proving no adapter command was submitted. After possible mutation, cancellation/failure retains uncertainty and ownership until quiescence; exact readback, boot and recovery remain independent gates. See [lifecycle](testing/LUF-0009a-UPDATE-RECOVERY-LIFECYCLE-2026-09-23.md) and [actual engine tests](../tests/LimitedUnderground.FirmwareLoader.Tests/HostUpdateEngineTests.cs). This is not a physical route.
 
 ## 7. Deployment View
 
-**Implemented:** one Windows WPF process; no product server, network endpoint or device agent. Current output is framework-dependent and requires a matching Windows .NET Desktop runtime. SDK/PowerShell are development prerequisites, not an accepted installer. [Testing](TESTING.md) and [Recovery](RECOVERY.md) declare exact inputs.
+**Implemented:** one Windows WPF process, plus, on a PC set up for testers, an on-demand scheduled task that runs the same executable as SYSTEM for the assigned Windows account (local pipe only); no product server or network endpoint. Current output is framework-dependent and requires a matching Windows .NET Desktop runtime. SDK/PowerShell are development prerequisites, not an accepted installer. [Testing](TESTING.md) and [Recovery](RECOVERY.md) declare exact inputs.
 
 **Demonstrated remotely:** the exact-source [PR #18 hosted run](https://github.com/Limited-Underground/Firmware-Loader/actions/runs/41523963520) passed on disposable Windows Server 2025 with SDK10.0.403; [Recovery](RECOVERY.md) binds the synthetic merge, source tree, sanitized artifact and independent review. This does not qualify the proposed customer Windows platform or establish a local run. **Unresolved:** standard-user clean-machine/package/support acceptance.
 

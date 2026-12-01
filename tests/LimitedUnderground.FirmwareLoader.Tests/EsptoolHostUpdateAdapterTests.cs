@@ -46,6 +46,9 @@ internal static class EsptoolHostUpdateAdapterTests
         internal bool CorruptWrite;
         internal bool TouchNvsOnWrite;
         internal bool Refuse;
+        // L9: make one command fail as an unplugged or busy board would: refused, or past its time limit.
+        internal string? FailCommand;
+        internal bool FailByTimeLimit;
         internal (string Port, int Vid, int Pid)[] Ports = { ("COM10", 0x303A, 0x1001), ("COM15", 0x04E8, 0x6860) };
 
         internal FakeHelper() { new Random(7).NextBytes(Flash); }
@@ -53,6 +56,11 @@ internal static class EsptoolHostUpdateAdapterTests
         public Task<FlashHelperResult> RunAsync(IReadOnlyList<string> arguments, TimeSpan limit, CancellationToken cancellation)
         {
             Commands.Add(arguments[0]);
+            if (arguments[0] == FailCommand)
+            {
+                if (FailByTimeLimit) throw new OperationCanceledException("helper time limit");
+                return Task.FromResult(new FlashHelperResult(1, JsonSerializer.SerializeToElement(new { ok = false, error = "port" })));
+            }
             string Arg(string name) => arguments[arguments.ToList().IndexOf(name) + 1];
             object reply;
             if (Refuse) reply = new { ok = false, error = "refused" };

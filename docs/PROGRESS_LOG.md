@@ -7,6 +7,12 @@ does not imply that acceptance occurred on its original report date. Current
 engineering state and sequencing remain in [project status](PROJECT_STATUS.md) and
 the [backlog](../tasks/BACKLOG.md). Host evidence never establishes physical acceptance.
 
+## 2026-12-01
+
+### L9 Walk the tester flow end to end and fix the board-free gaps
+
+The [walkthrough](testing/L9-TESTER-FLOW-WALKTHROUGH-2026-12-01.md) follows a standard-user tester from opening the Loader to the result. Fixed: the tester window now shows the worker's "what to do now" line and offers a support file whenever an attempt ends; cancelling at either question says nothing was written; another Espressif board is "Board not supported" and a board that stops answering during the read-only checks is "Board did not respond", in place of a generic stop; every refusal says nothing was written and names the support email; a PC without setup says so before the folder dialog; the start screen and footer no longer say installation is unavailable or that administrator rights are needed. The validation scripts set `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` so runs no longer add folders to the Windows user PATH (I-157). The installer and its embedded setup scripts are unchanged. Full host gate: 361 groups pass (3 new). Host evidence only; no board was used.
+
 ## 2026-11-18
 
 ### L9 Define the installer assignment and daily worker (D-132)

@@ -9,6 +9,10 @@ namespace LimitedUnderground.FirmwareLoader;
 // write; only the written span may change; a write acknowledgement is never verification.
 internal sealed record EsptoolBoardIdentity(string Port, string Mac);
 
+// The board answered, but it is not the supported chip and flash size (for example another
+// Espressif board with the same USB ID). Lets the tester flow say so instead of a generic stop.
+internal sealed class UnsupportedBoardException() : IOException("not the supported board");
+
 internal sealed record EsptoolAdapterLimits(TimeSpan List, TimeSpan Identify, TimeSpan Digests, TimeSpan Write, TimeSpan Boot, int BootWatchSeconds)
 {
     internal static EsptoolAdapterLimits Bench { get; } = new(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30),
@@ -66,7 +70,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         lock (gate) selection = null;
         var result = await Run(new[] { "identify", "--port", port }, limits.Identify, cancellation).ConfigureAwait(false);
         if (result.GetProperty("chip").GetString() != "ESP32-S3" || result.GetProperty("flash").GetString() != "16MB")
-            throw new InvalidDataException("not the supported board");
+            throw new UnsupportedBoardException();
         var mac = result.GetProperty("mac").GetString() ?? "";
         if (mac.Length != 17) throw new InvalidDataException("board identity");
         lock (gate)

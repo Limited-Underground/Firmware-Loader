@@ -26,6 +26,9 @@ internal static class QualificationInstallTests
         ("L9 assigned connections install and separately restore through the protected engine", AssignedInstallAndRestore),
         ("L9 assigned connection refuses missing assignment, bad store and substituted release", AssignedRefusals),
         ("L9 assigned connection returns uncertainty after failed startup and blocks another attempt", AssignedUncertainOutcome),
+        ("L9 tester flow: an unsupported board or one that stops answering is refused in plain words before any write", BoardProblemsArePlain),
+        ("L9 tester flow: release refusals say nothing was written and name the support email", RefusalsNameSupport),
+        ("L9 tester flow: worker status carries the next step and a support file without board identifiers", StatusCarriesNextStepAndSupportFile),
         ("L7 install: real bench preservation plan accepts only whole sectors in the app partition", BindingGeometry),
         ("L7 install: pinned helper digest and embedded key match the committed files", PinsMatchFiles),
     };
@@ -397,6 +400,104 @@ internal static class QualificationInstallTests
             !outcome.CanConfirm && bench.Store is { HasUnresolvedOperation: true },
             "failed startup is returned as uncertain and persists the original recovery requirement");
         Require(Wait(session.ConfirmAndRunAsync()) is null, "uncertain result cannot submit another write");
+    }
+
+    private static void RequireNothingWrittenAndSupport(QualificationPrepared prepared, string what)
+    {
+        Require(prepared.Workflow is null && prepared.Detail.Contains("Nothing was written", StringComparison.Ordinal), what + " says nothing was written: " + prepared.Detail);
+        RequireSupportEmail(prepared.Detail, what);
+    }
+
+    private static void BoardProblemsArePlain()
+    {
+        using (var bench = new Bench())
+        {
+            bench.Helper.Chip = "ESP32-C3";
+            var other = bench.Prepare();
+            Require(other.Workflow is null && other.Heading == "Board not supported" &&
+                other.Detail.StartsWith("Nothing was written.", StringComparison.Ordinal) && bench.NothingWritten && !bench.Pin.IsPinned,
+                "another Espressif board is named as unsupported: " + other.Heading);
+        }
+        foreach (var (command, timeLimit) in new[] { ("identify", false), ("identify", true), ("digests", false), ("digests", true) })
+        {
+            using var bench = new Bench();
+            bench.Helper.FailCommand = command;
+            bench.Helper.FailByTimeLimit = timeLimit;
+            var stopped = bench.Prepare();
+            Require(stopped.Heading == "Board did not respond" && bench.NothingWritten, $"{command} (time limit {timeLimit}): " + stopped.Heading);
+            RequireNothingWrittenAndSupport(stopped, "board did not respond");
+        }
+        using (var bench = new Bench())
+        {
+            bench.Helper.FailCommand = "identify";
+            bench.Helper.FailByTimeLimit = true;
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            bool passedThrough = false;
+            try
+            {
+                _ = Wait(QualificationInstaller.PrepareAsync(bench.Controller, bench.Folder, bench.Board, bench.Pin,
+                    () => bench.Store ??= HostOperationStore.CreateIsolatedTestStore(bench.StoreRoot), BenchFlash.HelperSha256,
+                    new string('A', 64), bench.Key.ExportSubjectPublicKeyInfo(), () => bench.Now++, () => true, cancelled.Token));
+            }
+            catch (OperationCanceledException) { passedThrough = true; }
+            Require(passedThrough && bench.NothingWritten, "the caller's own cancellation is not reported as a board problem");
+        }
+    }
+
+    private static void RefusalsNameSupport()
+    {
+        using (var bench = new Bench())
+        {
+            bench.Helper.Flash[(int)BenchFlash.AppOffset + 100] ^= 1;
+            bench.Before = (byte[])bench.Helper.Flash.Clone();
+            RequireNothingWrittenAndSupport(bench.Prepare(), "wrong current firmware");
+        }
+        using (var bench = new Bench(change: node => node["sourceBuildId"] = "trail/changed after signing"))
+            RequireNothingWrittenAndSupport(bench.Prepare(), "changed record");
+        using (var bench = new Bench())
+        {
+            using var other = RSA.Create(3072);
+            RequireNothingWrittenAndSupport(bench.Prepare(key: other.ExportSubjectPublicKeyInfo()), "other key");
+        }
+        using (var bench = new Bench())
+        {
+            File.WriteAllText(Path.Combine(bench.Folder, "release.json"), "{}");
+            var record = bench.Prepare();
+            Require(record.Heading == "Release record not accepted", "unreadable record: " + record.Heading);
+            RequireNothingWrittenAndSupport(record, "unreadable record");
+        }
+    }
+
+    private static void StatusCarriesNextStepAndSupportFile()
+    {
+        using var bench = new Bench();
+        var mac = bench.Board.MacOf(Wait(bench.Board.SelectAsync(
+            Wait(bench.Board.FindBoardsAsync(CancellationToken.None)).Single(), CancellationToken.None)))!;
+        Require(bench.Pin.TryPin(mac, new string('A', 64)), "assigned fixture board");
+        using var session = bench.AssignedSession();
+        var ready = Wait(session.PrepareAsync(QualificationReleaseFiles.TryRead(bench.Folder)!, CancellationToken.None));
+        Require(ready.CanChooseBoard && ready.SupportFile.Length > 0 && session.SelectBoard(), "prepared status has a support file");
+        bench.Helper.Healthy = false;
+        var outcome = Wait(session.ConfirmAndRunAsync())!;
+        Require(outcome.Heading.StartsWith("Outcome unknown", StringComparison.Ordinal) &&
+            outcome.NextStep.StartsWith("Do not unplug", StringComparison.Ordinal) &&
+            outcome.NextStep.Contains(LoaderUpdateWorkflow.SupportEmail, StringComparison.Ordinal), "uncertain outcome tells the tester what to do: " + outcome.NextStep);
+        foreach (var text in new[] { outcome.Heading, outcome.Detail, outcome.ReleaseSummary, outcome.NextStep, outcome.SupportFile })
+            Require(!text.Contains(mac, StringComparison.OrdinalIgnoreCase) && !text.Contains("COM10", StringComparison.Ordinal) &&
+                !text.Contains(bench.Root, StringComparison.OrdinalIgnoreCase), "no board identifier or path in the tester status");
+        Require(outcome.SupportFile.Contains("Status: Outcome unknown", StringComparison.Ordinal) &&
+            outcome.SupportFile.Contains("Write started: yes", StringComparison.Ordinal), "support file records the stop: " + outcome.SupportFile);
+
+        using var stream = new MemoryStream();
+        DailyLoaderProtocol.WriteStatusAsync(stream, outcome, CancellationToken.None).GetAwaiter().GetResult();
+        stream.Position = 0;
+        Require(DailyLoaderProtocol.ReadStatusAsync(stream, CancellationToken.None).GetAwaiter().GetResult() == outcome,
+            "the full status, with next step and support file, fits the worker reply limit");
+
+        var own = LoaderSupportFile.ForMessage(DateTimeOffset.UnixEpoch, "v", "Board did not respond", "line one\nline two", false);
+        Require(own.Contains("Status: Board did not respond", StringComparison.Ordinal) && own.Contains("Detail: line one line two", StringComparison.Ordinal) &&
+            own.Contains("Write confirmed: no", StringComparison.Ordinal), "window-side support file keeps fixed one-line fields");
     }
 
     private static void BindingGeometry()
