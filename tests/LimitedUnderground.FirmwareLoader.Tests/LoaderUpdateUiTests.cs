@@ -300,8 +300,14 @@ internal static class LoaderUpdateUiTests
         Require(panel.IsVisible == false || panel.Workflow.Choices.Count == 0, "main production no choices");
         Require(!panel.Workflow.CanStart && panel.Workflow.Heading == "Installation unavailable", "main invalidated disabled panel");
         Require(panel.Visibility == Visibility.Collapsed, "inactive install panel is hidden until a release is prepared");
-        Require(((TextBlock)window.FindName("SelectedProductStatus")).Text.Contains("Administrator rights", StringComparison.Ordinal),
-            "qualification access requirement is visible before preparation");
+        // L9: testers use a standard Windows account (D-132), so the first screen gives the tester's
+        // steps and the write rule, not the administrator-only board A path.
+        var status = ((TextBlock)window.FindName("SelectedProductStatus")).Text;
+        Require(status.Contains("Connect only your assigned MeshTrail board", StringComparison.Ordinal) &&
+            status.Contains("nothing is written until you confirm", StringComparison.Ordinal) &&
+            !status.Contains("Administrator", StringComparison.OrdinalIgnoreCase), "tester steps are visible before preparation: " + status);
+        Require(((Button)window.FindName("DailySupportButton")).Visibility == Visibility.Collapsed &&
+            ((TextBlock)window.FindName("InstallNextStep")).Visibility == Visibility.Collapsed, "no stale support file or next step before an attempt");
         var content = (FrameworkElement)window.Content; window.Content = null; Render(content, "12-main-window-top", 720, 520);
         var scroll = FindDescendants<ScrollViewer>(content).First(); scroll.ScrollToEnd(); Drain();
         Render(content, "13-main-window-bottom", 720, 520); window.Close();

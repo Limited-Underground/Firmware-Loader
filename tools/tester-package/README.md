@@ -12,7 +12,7 @@ Qualification is limited to the boards and signed releases approved for this PC.
    ```powershell
    & '<package>\installer\FirmwareLoaderSetup.exe' --package '<package folder>' --manifest-sha256 '<approved manifest SHA-256>' --assignment-file '<private assignment file>'
    ```
-4. Sign in to the Windows account your coordinator assigned, then open **Limited Underground Firmware Loader** normally. If you see **Daily qualification unavailable**, ask the coordinator to check this PC's setup and assigned account.
+4. Sign in to the Windows account your coordinator assigned, then open **Limited Underground Firmware Loader** normally. If you see **Daily qualification unavailable**, email admin@limitedunderground.com with the message and its reference, so this PC's setup and assigned account can be checked.
 
 ## Choose the board and firmware
 
@@ -21,6 +21,8 @@ Qualification is limited to the boards and signed releases approved for this PC.
 3. Wait while the Loader checks the release and board against this PC's approved assignment.
 4. At **Choose the board**, verify this is the board your coordinator assigned and select **OK**.
 5. Compare the MeshTrail release generation with your assignment. At **Confirm firmware update**, confirm once for this board and signed release.
+
+Until you confirm, the Loader only reads the board. Choosing **Cancel** or **No** at either question shows **Cancelled — nothing was written**; choose **Install signed qualification release** again when ready. Under every message the Loader shows a bold line saying what to do now.
 
 ## Wait for the result
 
@@ -43,11 +45,13 @@ Success requires **Update verified**. The summary says **Installed Limited Under
 | **Flash tool unavailable** or **Recovery storage unavailable** | Email admin@limitedunderground.com with the message shown, so the package or installation can be checked. |
 | **No board found** | Check the assigned board's data cable, then choose the signed release again. Email admin@limitedunderground.com if it is still missing. |
 | **More than one board connected** | Keep only the assigned board connected, then choose the signed release again. |
+| **Board not supported** | The connected device is not a Heltec V4 board. Connect only your assigned MeshTrail board, then choose the signed release again. |
+| **Board did not respond** | Check the data cable, close other programs that might use the board, then choose the signed release again. Email admin@limitedunderground.com if it happens again. |
 | **Board not approved**, a release refusal, or unexpected board details | Stop and email the visible message to admin@limitedunderground.com. Keep the assigned files together. |
 | Cable drop, failed verification, **Outcome unknown**, or **Recovery review required** | Stop. Do not retry, reset, unplug further or try a restore. Save a support file and email it to admin@limitedunderground.com first. |
 | **Stop here** after a stopped attempt | Save a support file and email it to admin@limitedunderground.com before another attempt. |
 
-Choose **Save a support file** when available. Review it (it contains no ports, serial numbers or MAC addresses), then email it to admin@limitedunderground.com with a short description of what happened and when. If it is unavailable during preparation, email the visible message instead. Keep firmware files and board details private.
+Choose **Save a support file**. It appears whenever an attempt ends, including a refusal before anything was written. Review it (it contains no ports, serial numbers or MAC addresses), then email it to admin@limitedunderground.com with a short description of what happened and when. Keep firmware files and board details private.
 
 ## Restore only when instructed
 

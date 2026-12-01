@@ -227,12 +227,12 @@ internal static class QualificationInstaller
         LoaderDailyAssignment? assignment = null, ProductionAdmissionState? assignedClock = null, string? operatorSid = null)
     {
         if (assignment is not null && !assignment.AllowsOperator(operatorSid))
-            return new(null, "Windows account not approved", "Ask " + LoaderUpdateWorkflow.SupportAt + " to check the account assigned to this PC.");
+            return new(null, "Windows account not approved", "Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " to check the account assigned to this PC.");
         var files = supplied.Snapshot();
         if (files is null)
             return new(null, "Release folder not usable", "Use all four files from the assigned signed release.");
         if (assignment is null ? pin?.IsPinned != true : assignedClock is null)
-            return new(null, "Assigned board setup required", "Ask " + LoaderUpdateWorkflow.SupportAt + " to set up this PC for the assigned board.");
+            return new(null, "Assigned board setup required", "Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " to set up this PC for the assigned board.");
         HostOperationStore store;
         try { store = openStore(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -259,25 +259,37 @@ internal static class QualificationInstaller
         LoaderDailyAssignment? assignment = null, ProductionAdmissionState? assignedClock = null)
     {
         static QualificationPrepared No(string heading, string detail) => new(null, heading, detail);
+        const string Kept = "Nothing was written. Keep the release files together and contact " + LoaderUpdateWorkflow.SupportAt + ".";
         if (!ProductionReleaseManifest.TryParse(files.Manifest, out var manifest) || manifest is null)
-            return No("Release record not accepted", "release.json is not a valid release record.");
+            return No("Release record not accepted", "release.json is not a valid release record. " + Kept);
         string keyDigest = HostReleaseAdmission.Digest(trustedKey);
         if (manifest.Text("publicKeyFingerprint") != keyDigest)
-            return No("Release not signed for this Loader", "The record names a different signing key.");
+            return No("Release not signed for this Loader", "The record names a different signing key. " + Kept);
 
-        var ports = await board.FindBoardsAsync(cancellation).ConfigureAwait(true);
-        if (ports.Count == 0)
-            return No("No board found", "Nothing was written. Connect the assigned board with a data-capable USB cable and choose the signed release again. If it is still missing, contact " + LoaderUpdateWorkflow.SupportAt + ".");
-        if (ports.Count != 1)
-            return No("More than one board connected", "Nothing was written. Keep only your assigned board connected, then choose the signed release again.");
-        var selection = await board.SelectAsync(ports[0], cancellation).ConfigureAwait(true);
+        // L9: every board read here is read-only. A board that is not the supported model, or that
+        // stops answering (cable pulled, held by another program, time limit), gets its own plain
+        // message instead of a generic stop. Only the caller's own cancellation passes through.
+        IReadOnlyList<string> ports;
+        HostSelection selection;
+        try
+        {
+            ports = await board.FindBoardsAsync(cancellation).ConfigureAwait(true);
+            if (ports.Count == 0)
+                return No("No board found", "Nothing was written. Connect the assigned board with a data-capable USB cable and choose the signed release again. If it is still missing, contact " + LoaderUpdateWorkflow.SupportAt + ".");
+            if (ports.Count != 1)
+                return No("More than one board connected", "Nothing was written. Keep only your assigned board connected, then choose the signed release again.");
+            selection = await board.SelectAsync(ports[0], cancellation).ConfigureAwait(true);
+        }
+        catch (UnsupportedBoardException) { return BoardNotSupported(); }
+        catch (Exception ex) when (BoardStopped(ex, cancellation)) { return BoardDidNotRespond(); }
+
         var mac = board.MacOf(selection);
         if (assignment is not null)
         {
             if (mac is not { Length: 17 } || !assignment.ContainsBoard(QualificationBoardPin.MacDigest(mac)))
                 return No("Board not approved", "Nothing was written. Use the assigned MeshTrail board or contact " + LoaderUpdateWorkflow.SupportAt + ".");
             if (!assignment.AllowsRelease(QualificationBoardPin.MacDigest(mac), files.Manifest))
-                return No("Release not approved for this board", "Nothing was written. Choose the signed release assigned to this board.");
+                return No("Release not approved for this board", "Nothing was written. Choose the signed release assigned to this board. If you did, contact " + LoaderUpdateWorkflow.SupportAt + ".");
         }
         else
         {
@@ -289,9 +301,14 @@ internal static class QualificationInstaller
 
         if (!QualificationInstall.TryParseChipIdentity(manifest.Text("requiredBootloader"), out var bootOffset, out var bootLength, out _) ||
             !QualificationInstall.TryParseChipIdentity(manifest.Text("requiredCurrentFirmware"), out var appOffset, out var appLength, out _))
-            return No("Release record not accepted", "The record's required board state is not readable.");
-        var bootMd5 = await board.ChipMd5Async(selection, bootOffset, bootLength, cancellation).ConfigureAwait(true);
-        var appMd5 = await board.ChipMd5Async(selection, appOffset, appLength, cancellation).ConfigureAwait(true);
+            return No("Release record not accepted", "The record's required board state is not readable. " + Kept);
+        string? bootMd5, appMd5;
+        try
+        {
+            bootMd5 = await board.ChipMd5Async(selection, bootOffset, bootLength, cancellation).ConfigureAwait(true);
+            appMd5 = await board.ChipMd5Async(selection, appOffset, appLength, cancellation).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (BoardStopped(ex, cancellation)) { return BoardDidNotRespond(); }
         var observed = QualificationInstall.ObservedState(manifest, bootMd5, appMd5, helperSha256);
 
         var clock = assignment is null ? pin?.AdmissionState() : assignedClock;
@@ -300,21 +317,21 @@ internal static class QualificationInstaller
             trustedKey, policy, observed, clock, milliseconds(), out var refusal);
         if (admitted is null) return No("Release not admitted", refusal switch
         {
-            "production-binding" => "The board is not running the firmware this release expects, or the release files do not match the record. Nothing was written.",
-            "signature" => "The signature does not match the owner's key. Nothing was written.",
-            "persisted-clock-or-policy" => "This PC's clock is earlier than a previous admission. Nothing was written.",
+            "production-binding" => "The board is not running the firmware this release expects, or the release files do not match the record. " + Kept,
+            "signature" => "The signature does not match the owner's key. " + Kept,
+            "persisted-clock-or-policy" => "This PC's clock is earlier than a previous check, or this release is older than one already used on this PC. Nothing was written. Check that the Windows date and time are correct. If they are, contact " + LoaderUpdateWorkflow.SupportAt + ".",
             "signer-policy" => "The release expiry or signing policy does not permit this install. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
             "manifest-binding" or "address-plan" => "This release does not match the supported board or firmware layout. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
             _ => "The release could not be verified for this board. Nothing was written. Keep the files together and contact " + LoaderUpdateWorkflow.SupportAt + ".",
         });
 
         if (!controller.TryCreateOfflineBundleInspectionContext(out var context) || context is null)
-            return No("Product not selected", $"Choose {LoaderProductCatalog.Trail.DisplayName} first.");
+            return No("Product not selected", $"Nothing was written. Choose {LoaderProductCatalog.Trail.DisplayName} first.");
         FirmwareBundleCandidateResult inspection;
         using (var bundle = new MemoryStream(QualificationInstall.BundleFor(manifest, files.Padded, files.Signature)))
             inspection = FirmwareBundleCandidateInspector.Inspect(bundle, context);
         var binding = QualificationInstall.BindingFor(files.Padded);
-        if (binding is null) return No("Release image not usable", "The padded image does not fit the app partition.");
+        if (binding is null) return No("Release image not usable", "The firmware image in this release does not fit the board's firmware area. " + Kept);
         var store = openStore();
         var profile = QualificationInstall.Profile();
 
@@ -332,4 +349,15 @@ internal static class QualificationInstaller
             return new(workflow, "Assigned board ready", "Review the assigned MeshTrail board and signed release before confirming.");
         return new(workflow, "Board A ready", "Choose Board A in the list below. Check the MeshTrail release generation against your assignment, tick the confirmation box, then start. Keep the board plugged in through all four steps.");
     }
+
+    // A read-only board command failed or hit its own time limit; the caller did not cancel.
+    private static bool BoardStopped(Exception ex, CancellationToken cancellation) =>
+        ex is IOException or InvalidOperationException or TimeoutException ||
+        ex is OperationCanceledException && !cancellation.IsCancellationRequested;
+
+    private static QualificationPrepared BoardNotSupported() => new(null, "Board not supported",
+        "Nothing was written. The connected device is not a supported Heltec V4 board. Connect only your assigned MeshTrail board, then choose the signed release again.");
+
+    private static QualificationPrepared BoardDidNotRespond() => new(null, "Board did not respond",
+        "Nothing was written. Check that the assigned board is plugged in with a data-capable USB cable and that no other program is using it, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + ".");
 }

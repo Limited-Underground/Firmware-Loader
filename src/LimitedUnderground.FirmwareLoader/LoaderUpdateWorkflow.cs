@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace LimitedUnderground.FirmwareLoader;
@@ -13,6 +14,30 @@ internal sealed class LoaderDeviceChoice
     }
     internal HostSelection Selection { get; }
     public string DisplayName { get; }
+}
+
+// L9: the support file for a tester session that stopped before an install could be prepared
+// (no workflow yet) or whose worker connection failed. Fixed labelled fields and the Loader's own
+// visible messages only: never ports, serial numbers, MAC addresses, paths or keys.
+internal static class LoaderSupportFile
+{
+    internal static string LoaderVersion =>
+        typeof(LoaderSupportFile).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    internal static string ForMessage(DateTimeOffset now, string loaderVersion, string heading, string detail, bool confirmationSent)
+    {
+        var lines = new[]
+        {
+            "Limited Underground Firmware Loader - support file",
+            $"Created (UTC): {now.UtcDateTime:yyyy-MM-dd HH:mm:ss}",
+            $"Loader version: {loaderVersion}",
+            "Session: assigned board",
+            $"Status: {heading}",
+            $"Detail: {detail.Replace("\r", " ").Replace("\n", " ")}",
+            $"Write confirmed: {(confirmationSent ? "yes" : "no")}",
+        };
+        return string.Join(Environment.NewLine, lines) + Environment.NewLine;
+    }
 }
 
 // One line of the install step list (L9 tester flow). Text only; no device identifiers.

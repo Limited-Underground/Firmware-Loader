@@ -33,7 +33,7 @@
                 <StackPanel x:Name="ProductChoicePanel">
                     <TextBlock Text="Which Limited Underground system are you working with?" FontWeight="Bold" FontSize="21" TextWrapping="Wrap"
                                automation:AutomationProperties.HeadingLevel="Level2" />
-                    <TextBlock Text="Choose MeshTrail for the assigned board A qualification test. You can also inspect a firmware archive."
+                    <TextBlock Text="Choose MeshTrail to install a signed MeshTrail release on your assigned board. You can also inspect a firmware archive without installing it."
                                TextWrapping="Wrap" Margin="0,8,0,22" MaxWidth="720" HorizontalAlignment="Left" />
 
                     <UniformGrid Columns="2">
@@ -50,7 +50,7 @@
                             <StackPanel>
                                 <TextBlock Text="Limited Underground Display" FontWeight="Bold" FontSize="18" TextWrapping="Wrap" />
                                 <TextBlock Text="Vehicle display, gauge, and gateway firmware." Margin="0,10,0,0" TextWrapping="Wrap" />
-                                <TextBlock Text="Provider not implemented" Margin="0,16,0,0" FontWeight="Bold" Foreground="#800000" TextWrapping="Wrap" />
+                                <TextBlock Text="Not available yet" Margin="0,16,0,0" FontWeight="Bold" Foreground="#800000" TextWrapping="Wrap" />
                             </StackPanel>
                         </Button>
                     </UniformGrid>
@@ -75,6 +75,10 @@
                             <TextBlock x:Name="InspectionHeading" FontWeight="Bold" FontSize="17" Focusable="True"
                                        automation:AutomationProperties.HeadingLevel="Level3" />
                             <TextBlock x:Name="InspectionSummary" TextWrapping="Wrap" Margin="0,4,0,10" />
+                            <TextBlock x:Name="InstallNextStep" TextWrapping="Wrap" FontWeight="Bold" Margin="0,0,0,10" Visibility="Collapsed" />
+                            <Button x:Name="DailySupportButton" Content="Save a support file" Click="DailySupportButton_Click" Visibility="Collapsed"
+                                    Padding="12,8" HorizontalAlignment="Left" Margin="0,0,0,10"
+                                    automation:AutomationProperties.HelpText="Saves a text file with the messages shown here, to email to support. It contains no ports, serial numbers or MAC addresses." />
                             <TextBlock x:Name="InspectionProduct" TextWrapping="Wrap" />
                             <TextBlock x:Name="InspectionTarget" TextWrapping="Wrap" />
                             <TextBlock x:Name="InspectionGeneration" TextWrapping="Wrap" />
@@ -94,7 +98,7 @@
         </Border>
 
         <Border Grid.Row="2" Background="#FFFFE1" BorderBrush="#808000" BorderThickness="1" Padding="12">
-            <TextBlock x:Name="SafetyFooter" Text="PREVIEW — INSPECTION ONLY. Firmware installation and recovery are not available."
+            <TextBlock x:Name="SafetyFooter" Text="Nothing is written to a board until you confirm one install of a signed, approved release."
                        FontWeight="Bold" TextWrapping="Wrap" />
         </Border>
     </Grid>
