@@ -8,13 +8,19 @@
 # the whole chip and never changes flash mode, frequency or size.
 #
 #   list                                         passive: USB serial ports (no device I/O)
-#   identify --port P                            read-only: chip, MAC, flash size
-#   digests  --port P --spans O:L[,O:L...]       read-only: chip MD5 of each span
-#   write    --port P --offset O --file F        write one image, esptool MD5 check
-#   boot     --port P --seconds S                hard reset, then watch the start-up log
+#   identify --port P                            no write: chip, MAC, flash size
+#   digests  --port P --mac M --spans O:L[,...]  no write: chip MD5 of each span
+#   write    --port P --mac M --offset O --file F  write one image, esptool MD5 check
+#   boot     --port P --mac M --seconds S        hard reset, then watch the start-up log
+#
+# Connecting restarts the board into its ROM download mode; identify and digests write nothing.
+# I-285: digests, write and boot take the MAC approved at selection (--mac) and check it on
+# this same connection before anything else; a different board gets nothing and the reply is
+# {"ok": false, "board_changed": true}. Their replies carry the MAC that answered.
 import argparse
 import contextlib
 import json
+import re
 import sys
 import time
 
@@ -27,6 +33,11 @@ BOOT_HEALTHY = "companion boot self-check PASS"
 # Trail PR #245: repeated after the self-check and with every heartbeat, so it survives a late port reopen.
 BOOT_IDENT = "lu_ident "
 BOOT_IDENT_HEALTHY = ("partition=0x10000", "self_check=PASS")
+MAC_FORM = re.compile(r"\A[0-9A-F]{2}(?::[0-9A-F]{2}){5}\Z")
+
+
+class BoardChanged(Exception):
+    """A different board answered than the one approved at selection."""
 
 
 def emit(obj):
@@ -41,7 +52,17 @@ def number(text):
     return value
 
 
-def connect(port):
+def mac_of(esp):
+    return ":".join("%02X" % b for b in esp.read_mac())
+
+
+def approved_mac(text):
+    if not MAC_FORM.match(text):
+        raise ValueError("mac")
+    return text
+
+
+def connect(port, expected_mac=None):
     import esptool
     from esptool import cmds
     if esptool.__version__ != REQUIRED_ESPTOOL:
@@ -50,6 +71,10 @@ def connect(port):
     if esp.CHIP_NAME != REQUIRED_CHIP:
         esp._port.close()
         raise RuntimeError("chip " + esp.CHIP_NAME)
+    # I-285: bind this connection to the approved board before the stub, any read or any write.
+    if expected_mac is not None and mac_of(esp) != expected_mac:
+        esp._port.close()
+        raise BoardChanged()
     esp = esp.run_stub()
     cmds.attach_flash(esp)
     size = cmds.detect_flash_size(esp)
@@ -70,8 +95,7 @@ def cmd_list(_args):
 def cmd_identify(args):
     esp = connect(args.port)
     try:
-        mac = ":".join("%02X" % b for b in esp.read_mac())
-        return {"ok": True, "chip": esp.CHIP_NAME, "mac": mac, "flash": REQUIRED_FLASH}
+        return {"ok": True, "chip": esp.CHIP_NAME, "mac": mac_of(esp), "flash": REQUIRED_FLASH}
     finally:
         esp._port.close()
 
@@ -91,10 +115,11 @@ def parse_spans(text):
 
 def cmd_digests(args):
     spans = parse_spans(args.spans)
-    esp = connect(args.port)
+    mac = approved_mac(args.mac)
+    esp = connect(args.port, mac)
     try:
         out = [{"offset": o, "length": n, "md5": esp.flash_md5sum(o, n).upper()} for o, n in spans]
-        return {"ok": True, "spans": out}
+        return {"ok": True, "spans": out, "mac": mac_of(esp)}
     finally:
         esp._port.close()
 
@@ -103,18 +128,19 @@ def cmd_write(args):
     import hashlib
     from esptool import cmds
     offset = number(args.offset)
+    mac = approved_mac(args.mac)
     with open(args.file, "rb") as handle:
         image = handle.read()
     if offset % SECTOR or not image or len(image) % SECTOR:
         raise ValueError("image must be sector aligned and a whole number of sectors")
     expected = hashlib.md5(image).hexdigest().upper()
-    esp = connect(args.port)
+    esp = connect(args.port, mac)
     try:
         # write_flash erases only the sectors it writes and checks the chip's MD5 after writing;
         # it raises on a mismatch. Flash parameters are kept as they are.
         cmds.write_flash(esp, [(offset, image)], flash_freq="keep", flash_mode="keep", flash_size="keep")
         actual = esp.flash_md5sum(offset, len(image)).upper()
-        return {"ok": actual == expected, "offset": offset, "length": len(image), "md5": actual}
+        return {"ok": actual == expected, "offset": offset, "length": len(image), "md5": actual, "mac": mac_of(esp)}
     finally:
         esp._port.close()
 
@@ -125,7 +151,9 @@ def cmd_boot(args):
     seconds = float(args.seconds)
     if not 1 <= seconds <= 120:
         raise ValueError("seconds")
-    esp = connect(args.port)
+    mac = approved_mac(args.mac)
+    esp = connect(args.port, mac)
+    answered = mac_of(esp)
     cmds.reset_chip(esp, "hard-reset")
     esp._port.close()
     deadline = time.monotonic() + seconds
@@ -146,7 +174,7 @@ def cmd_boot(args):
                         loaded = healthy = True
         except (OSError, serial.SerialException):
             time.sleep(0.2)  # the USB port re-enumerates after reset
-    return {"ok": True, "loaded": loaded, "healthy": healthy, "lines": lines}
+    return {"ok": True, "loaded": loaded, "healthy": healthy, "lines": lines, "mac": answered}
 
 
 def main(argv):
@@ -156,6 +184,8 @@ def main(argv):
     for name in ("identify", "digests", "write", "boot"):
         p = sub.add_parser(name)
         p.add_argument("--port", required=True)
+        if name != "identify":
+            p.add_argument("--mac", required=True)
         if name == "digests":
             p.add_argument("--spans", required=True)
         if name == "write":
@@ -169,6 +199,8 @@ def main(argv):
     try:
         with contextlib.redirect_stdout(sys.stderr):
             result = handler(args)
+    except BoardChanged:
+        result = {"ok": False, "board_changed": True, "error": "a different board answered on this port"}
     except BaseException as error:  # esptool may raise FatalError or call sys.exit
         result = {"ok": False, "error": type(error).__name__ + ": " + str(error)[:300]}
     emit(result)

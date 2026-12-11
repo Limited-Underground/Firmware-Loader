@@ -35,6 +35,9 @@ jobs:
         with:
           dotnet-version: '10.0.403'
           cache: false
+      - name: Run flash helper host test
+        timeout-minutes: 2
+        run: python -I tests/flash-helper/test_lu_flash_helper.py
       - name: Run full host gate
         timeout-minutes: 20
         run: ./tools/Invoke-LoaderCi.ps1

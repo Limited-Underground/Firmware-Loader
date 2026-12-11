@@ -20,6 +20,9 @@ internal static class EsptoolHostUpdateAdapterTests
         ("L7 flash helper output must be exactly one JSON object line", HelperOutputIsOneLine),
         ("L7 flash helper runner refuses files that do not match their pins", RunnerRefusesUnpinnedFiles),
         ("L7 engine verification compares the chip MD5 with the admitted image", EngineComparesMd5),
+        ("I-285 every reopen after selection names the approved board", EveryReopenNamesApprovedBoard),
+        ("I-285 a board swapped on the same port is refused at each step and gets nothing", SwappedBoardRefusedAtEachStep),
+        ("I-285 a reply from a different board is refused even if the helper accepted it", ReplyFromDifferentBoardRefused),
     };
 
     private static void Require(bool ok, string what)
@@ -50,12 +53,24 @@ internal static class EsptoolHostUpdateAdapterTests
         internal string? FailCommand;
         internal bool FailByTimeLimit;
         internal (string Port, int Vid, int Pid)[] Ports = { ("COM10", 0x303A, 0x1001), ("COM15", 0x04E8, 0x6860) };
+        // I-285: the board now on the port (made-up MACs only; see the publication-safety allow-list).
+        internal const string ApprovedMac = "02:00:00:00:00:01", OtherMac = "02:00:00:00:00:02";
+        internal string Mac = ApprovedMac;
+        // Swap the board on the same port just before this occurrence of this command.
+        internal string? SwapOnCommand;
+        internal int SwapOnOccurrence = 1;
+        // A reply naming another board although the helper accepted the step.
+        internal string? EchoMac;
+        internal readonly List<string[]> Calls = new();
+        internal int Boots;
 
         internal FakeHelper() { new Random(7).NextBytes(Flash); }
 
         public Task<FlashHelperResult> RunAsync(IReadOnlyList<string> arguments, TimeSpan limit, CancellationToken cancellation)
         {
             Commands.Add(arguments[0]);
+            Calls.Add(arguments.ToArray());
+            if (arguments[0] == SwapOnCommand && Commands.Count(c => c == SwapOnCommand) == SwapOnOccurrence) Mac = OtherMac;
             if (arguments[0] == FailCommand)
             {
                 if (FailByTimeLimit) throw new OperationCanceledException("helper time limit");
@@ -63,19 +78,29 @@ internal static class EsptoolHostUpdateAdapterTests
             }
             string Arg(string name) => arguments[arguments.ToList().IndexOf(name) + 1];
             object reply;
+            // The real helper reads the MAC on the same connection before anything else and
+            // gives a different board nothing (lu_flash_helper.py, connect).
+            if (arguments[0] is "digests" or "write" or "boot")
+            {
+                if (!arguments.Contains("--mac")) throw new InvalidOperationException("bound step without --mac");
+                if (Arg("--mac") != Mac)
+                    return Task.FromResult(new FlashHelperResult(1, JsonSerializer.SerializeToElement(
+                        new { ok = false, board_changed = true, error = "a different board answered on this port" })));
+            }
+            string echo = EchoMac ?? Mac;
             if (Refuse) reply = new { ok = false, error = "refused" };
             else switch (arguments[0])
             {
                 case "list":
                     reply = new { ok = true, ports = Ports.Select(p => new { port = p.Port, vid = p.Vid, pid = p.Pid, serial = "x" }).ToArray() };
                     break;
-                case "identify": reply = new { ok = true, chip = Chip, mac = "02:00:00:00:00:01", flash = "16MB" }; break;
+                case "identify": reply = new { ok = true, chip = Chip, mac = Mac, flash = "16MB" }; break;
                 case "digests":
                     reply = new { ok = true, spans = Arg("--spans").Split(',').Select(s =>
                     {
                         var p = s.Split(':'); int o = Convert.ToInt32(p[0], 16), n = Convert.ToInt32(p[1], 16);
                         return new { offset = o, length = n, md5 = Convert.ToHexString(MD5.HashData(Flash.AsSpan(o, n))) };
-                    }).ToArray() };
+                    }).ToArray(), mac = echo };
                     break;
                 case "write":
                     var image = File.ReadAllBytes(Arg("--file"));
@@ -83,9 +108,9 @@ internal static class EsptoolHostUpdateAdapterTests
                     image.CopyTo(Flash, at);
                     if (CorruptWrite) Flash[at + 5] ^= 1;
                     if (TouchNvsOnWrite) Flash[0xD000] ^= 1;
-                    reply = new { ok = true, offset = at, length = image.Length, md5 = Convert.ToHexString(MD5.HashData(Flash.AsSpan(at, image.Length))) };
+                    reply = new { ok = true, offset = at, length = image.Length, md5 = Convert.ToHexString(MD5.HashData(Flash.AsSpan(at, image.Length))), mac = echo };
                     break;
-                case "boot": reply = new { ok = true, loaded = true, healthy = Healthy, lines = 40 }; break;
+                case "boot": Boots++; reply = new { ok = true, loaded = true, healthy = Healthy, lines = 40, mac = echo }; break;
                 default: throw new InvalidOperationException("unknown command");
             }
             var json = JsonSerializer.SerializeToElement(reply);
@@ -235,5 +260,70 @@ internal static class EsptoolHostUpdateAdapterTests
         Require(HostRegionCheck.Of(image, true).RegionMd5 == Convert.ToHexString(MD5.HashData(image)), "digest form");
         var altered = (byte[])image.Clone(); altered[0] ^= 1;
         Require(HostRegionCheck.Of(altered, true).RegionMd5 != HostRegionCheck.Md5Hex(image), "altered image differs");
+    }
+
+    private static void EveryReopenNamesApprovedBoard()
+    {
+        var (helper, adapter, selection) = Board();
+        var image = Image();
+        Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+        Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
+        Wait(adapter.BootAsync(selection, CancellationToken.None));
+        Require(adapter.MacOf(selection) == FakeHelper.ApprovedMac, "selection holds the approved MAC");
+        foreach (var call in helper.Calls.Skip(1))
+        {
+            int at = Array.IndexOf(call, "--mac");
+            Require(at > 0 && call[at + 1] == FakeHelper.ApprovedMac, call[0] + " names the approved board");
+        }
+        Require(helper.Calls.Count == 5, "all four bound steps ran");
+    }
+
+    private static void SwappedBoardRefusedAtEachStep()
+    {
+        // Calls after selection: digests (before), write, digests (readback), boot; plus a plain checksum read.
+        foreach (var (command, occurrence, step) in new[] { ("digests", 1, "write"), ("write", 1, "write"), ("digests", 2, "readback"), ("boot", 1, "boot"), ("digests", 1, "checksum") })
+        {
+            var (helper, adapter, selection) = Board();
+            var before = (byte[])helper.Flash.Clone();
+            helper.SwapOnCommand = command; helper.SwapOnOccurrence = occurrence;
+            var image = Image();
+            bool refused = false;
+            try
+            {
+                if (step == "checksum") Wait(adapter.ChipMd5Async(selection, 0, 0x8000, CancellationToken.None));
+                else
+                {
+                    Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+                    Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
+                    Wait(adapter.BootAsync(selection, CancellationToken.None));
+                }
+            }
+            catch (HostBoardChangedException) { refused = true; }
+            string what = $"swap before {command} #{occurrence}";
+            Require(refused, what + ": refused as a different board");
+            Require(adapter.CurrentSelection is null && adapter.MacOf(selection) is null, what + ": selection ended");
+            Require(helper.Boots == 0, what + ": no reset or boot");
+            bool written = !helper.Flash.AsSpan().SequenceEqual(before);
+            Require(written == (step is "readback" or "boot"), what + ": the swapped-in board got nothing; only an earlier step wrote");
+            int calls = helper.Commands.Count;
+            Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None)), what + ": no later write");
+            Throws(() => Wait(adapter.BootAsync(selection, CancellationToken.None)), what + ": no later boot");
+            Require(helper.Commands.Count == calls, what + ": no command after the refusal");
+        }
+    }
+
+    private static void ReplyFromDifferentBoardRefused()
+    {
+        var (helper, adapter, selection) = Board();
+        var before = (byte[])helper.Flash.Clone();
+        helper.EchoMac = FakeHelper.OtherMac;
+        bool refused = false;
+        try { Wait(adapter.WriteAsync(selection, 0x10000, Image(), 65536, CancellationToken.None)); }
+        catch (HostBoardChangedException) { refused = true; }
+        Require(refused && adapter.CurrentSelection is null, "reply naming another board ends the selection");
+        Require(helper.Commands.SequenceEqual(new[] { "identify", "digests" }) && helper.Flash.AsSpan().SequenceEqual(before), "no write");
+        var (missing, missingAdapter, missingSelection) = Board();
+        missing.EchoMac = "";
+        Throws(() => Wait(missingAdapter.ChipMd5Async(missingSelection, 0, 0x8000, CancellationToken.None)), "reply without the approved MAC");
     }
 }

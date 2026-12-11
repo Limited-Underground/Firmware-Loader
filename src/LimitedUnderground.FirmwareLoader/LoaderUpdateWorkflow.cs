@@ -315,6 +315,8 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
             HostUpdateState.NoWriteStopped when engine.BindingFault is HostBindingFault.DeviceDisconnected or HostBindingFault.DeviceChanged =>
                 "Nothing was written. Plug the board back in, choose it again and start again.",
             HostUpdateState.NoWriteStopped => "Nothing was written. Save a support file if this happens again. " + SupportContact,
+            HostUpdateState.OutcomeUnknown when engine.Refusal == "board-changed" =>
+                "Do not retry. Connect only the approved board, save a support file and contact support. " + SupportContact,
             HostUpdateState.OutcomeUnknown or HostUpdateState.RecoveryReview when IsProduction =>
                 "Do not unplug, retry or reset the board. Save a support file and contact support. " + SupportContact + " A restore needs a separately approved signed release.",
             HostUpdateState.OutcomeUnknown or HostUpdateState.RecoveryReview =>
@@ -380,6 +382,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
         "confirmation-consumed" => "That confirmation was already used.",
         "adapter-cancel-failure" => "Cancellation could not be confirmed cleanly.",
         "adapter-or-authority-failure" => "A required check failed unexpectedly.",
+        "board-changed" => BoardChanged,
         _ => FaultSentence(engine.BindingFault),
     };
 
@@ -388,6 +391,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
         bool bindingChanged = engine.BindingFault is not (HostBindingFault.None or HostBindingFault.Cancelled);
         return engine.Refusal switch
         {
+            "board-changed" => BoardChanged + " The approved board may already have been changed by this attempt.",
             "independent-readback" => "Readback did not match the admitted image or its protected regions.",
             "boot-identity-health" => "Startup did not report the exact firmware identity, health and protected state.",
             "deadline" => "The device did not finish within its time limit.",
@@ -399,6 +403,8 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
             _ => "The attempt stopped while a command may have been in progress.",
         };
     }
+
+    private const string BoardChanged = "A different board answered on the approved board's connection, so the Loader stopped and sent that board nothing.";
 
     private static string FaultSentence(HostBindingFault fault) => fault switch
     {

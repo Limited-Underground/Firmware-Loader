@@ -350,7 +350,7 @@ public partial class MainWindow : Window
 
     private void ShowDailyCancelled()
     {
-        ShowInstallMessage("Cancelled — nothing was written", "You stopped before the update started. The board was only read, not changed.");
+        ShowInstallMessage("Cancelled — nothing was written", "You stopped before the update started. Nothing was written to the board. Checking it restarts it in its update mode, so if it does not start normally, unplug it and plug it back in.");
         ShowNextStep("To try again, choose Install signed qualification release.");
         dailySupport = null;
         DailySupportButton.Visibility = Visibility.Collapsed;

@@ -13,7 +13,8 @@ $ErrorActionPreference = 'Stop'
 # for host tests. Never add a real board's MAC here: use a new made-up value instead.
 $script:LoaderAllowedTestMacs = @(
     '00:11:22:33:44:55', # QualificationInstallTests: "another board" pin
-    '02:00:00:00:00:01'  # EsptoolHostUpdateAdapterTests: the approved test board
+    '02:00:00:00:00:01', # EsptoolHostUpdateAdapterTests: the approved test board
+    '02:00:00:00:00:02'  # EsptoolHostUpdateAdapterTests: a different board swapped onto the port (I-285)
 )
 
 # Six hex pairs joined by one separator (":" or "-"), not part of a longer hex chain

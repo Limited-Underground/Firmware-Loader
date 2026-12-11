@@ -12,7 +12,7 @@ This page describes the writer that follows those rules. Since L7 step 5 it is u
 
 | Part | Licence | What it does |
 |---|---|---|
-| [lu_flash_helper.py](../tools/flash-helper/lu_flash_helper.py) | GPL-2.0-or-later (it uses esptool as a library) | A separate program. Each run prints one JSON line. Its commands are `list` (passive), `identify` and `digests` (read-only), `write` and `boot`. It requires esptool 5.3.1, an ESP32-S3 and 16 MB of flash. It never erases the whole chip, never changes flash settings and makes no retries. |
+| [lu_flash_helper.py](../tools/flash-helper/lu_flash_helper.py) | GPL-2.0-or-later (it uses esptool as a library) | A separate program. Each run prints one JSON line. Its commands are `list` (passive), `identify` and `digests` (they write nothing, but connecting restarts the board into its download mode), `write` and `boot`. `digests`, `write` and `boot` take the MAC approved at selection and check it on the same connection before anything else; a different board on the port gets nothing (I-285). It requires esptool 5.3.1, an ESP32-S3 and 16 MB of flash. It never erases the whole chip, never changes flash settings and makes no retries. |
 | [FlashHelperRunner.cs](../src/LimitedUnderground.FirmwareLoader/FlashHelperRunner.cs) | Apache-2.0 | Starts the helper only when the Python and helper files match their pinned SHA-256. The time limit is bounded. On cancellation or timeout it kills the process tree and waits for it to end. It accepts exactly one JSON object line. |
 | [EsptoolHostUpdateAdapter.cs](../src/LimitedUnderground.FirmwareLoader/EsptoolHostUpdateAdapter.cs) | Apache-2.0 | The `IHostUpdateAdapter` for the board (adapter name `esptool-helper-v1`). |
 
