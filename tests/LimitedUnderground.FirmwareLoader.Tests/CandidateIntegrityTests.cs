@@ -110,7 +110,13 @@ internal static class CandidateIntegrityTests
             FirmwareBundleCandidateRejection.ManifestInvalid, OfflineBundleInspectionStatus.ManifestRejected, "Candidate not accepted", "canonical");
         var forged = Bundle(Manifest("opentrail", "heltec_v4_bench", new byte[] { 9 }), new byte[] { 9, 9, 9, 9 }, Signature);
         RewriteCentralDirectory(forged, "image.bin", 24, 1);
-        Check(forged, FirmwareBundleCandidateRejection.EntrySizeMismatch, OfflineBundleInspectionStatus.ArchiveDamaged, "Integrity check failed", "recorded-size");
+        // A forged recorded size is archive damage either way. Before .NET runtime 10.0.16 the entry
+        // stream returned all stored bytes (size check fails); 10.0.16 stops at the recorded size,
+        // so the CRC-32 check fails first. Both give the same refused "archive damaged" outcome.
+        var forgedReason = RejectionOf(forged);
+        Require(forgedReason is FirmwareBundleCandidateRejection.EntrySizeMismatch or FirmwareBundleCandidateRejection.EntryChecksumMismatch,
+            $"forged recorded size refused as archive damage, got {forgedReason}");
+        Check(forged, forgedReason, OfflineBundleInspectionStatus.ArchiveDamaged, "Integrity check failed", "recorded-size");
 
         static void Check(byte[] bundle, FirmwareBundleCandidateRejection reason, OfflineBundleInspectionStatus status, string heading, string phrase)
         {
@@ -208,6 +214,17 @@ internal static class CandidateIntegrityTests
         using var controller = Production();
         Require(controller.SelectProduct("opentrail"), "Trail selected");
         return OfflineBundleInspectionWorkflow.Inspect(controller, new MemoryStream(bundle));
+    }
+
+    private static FirmwareBundleCandidateRejection RejectionOf(byte[] bundle)
+    {
+        var (controller, context) = Session("opentrail");
+        using (controller)
+        {
+            using var stream = new MemoryStream(bundle);
+            Require(!FirmwareBundleCandidateInspector.TryInspect(stream, context, out var result, out var actual) && result is null, "refused");
+            return actual;
+        }
     }
 
     private static void ExpectRejection(byte[] bundle, FirmwareBundleCandidateRejection reason)

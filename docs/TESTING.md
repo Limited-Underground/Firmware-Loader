@@ -18,6 +18,18 @@ A section headed exactly `## Retained history` ends a document's current selecti
 These are bounded consistency checks, not a Markdown implementation or proof of every paraphrase. They do not authenticate the declared Git commit or hosted artifact, contact external links/private Projects, infer freshness from timestamps, prove architecture truth, approve a task/ref, confer signer/device authority or establish production/physical acceptance. Fresh human/source review remains necessary for changed claims and access/owner decisions. Cooperative filesystem assumptions still apply.
 
 The full Test-Loader.ps1 gate runs the validator and its fixtures before SDK enumeration, output allocation and the unchanged application/test build stages. A failed documentation preflight stops that invocation; there is no skip flag added to the full gate. An existing application-build result remains evidence for its original inputs, not proof that later gateway/checker code ran. Use the focused checks above for a documentation-only delta; do not repeat a completed host build merely to refresh a date.
+
+## Publication-safety scan
+
+The [scan](../tools/Test-LoaderPublicationSafety.ps1) and its [fixtures](../tools/Test-LoaderPublicationSafety.Tests.ps1) check every tracked and untracked (not ignored) text file for a device MAC address, a local Windows user path, private-key material or an access token (I-286). Host tests may use only the made-up MAC values in the scan's allow-list, never a real board's MAC. Run them on their own with:
+
+```powershell
+.\tools\Test-LoaderPublicationSafety.ps1
+.\tools\Test-LoaderPublicationSafety.Tests.ps1
+```
+
+The full gate runs both right after the documentation checks, so the hosted Loader CI fails on a finding.
+
 ## Full gate
 
 From the intended checkout, run `./tools/Test-Loader.ps1` using PowerShell 7.5 or newer; the older synthetic qualification used 7.6.5, while the November 2 hosted receipt records 7.6.9. Windows PowerShell 5.1 is not supported by this candidate. Both LUF_UI_ONLY and LUF_STORE_ONLY must differ from the exact string `1`; the full wrapper refuses focused selection rather than resetting the caller's flags. An installed stable .NET 10 SDK is required: the wrapper selects the highest installed stable `10.0.x` SDK, consistent with the repository `global.json` (major/minor 10.0, latest feature band, no previews). No tool installation or online package retrieval is part of validation.
