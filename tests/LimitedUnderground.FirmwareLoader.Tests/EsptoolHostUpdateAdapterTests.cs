@@ -69,7 +69,7 @@ internal static class EsptoolHostUpdateAdapterTests
                 case "list":
                     reply = new { ok = true, ports = Ports.Select(p => new { port = p.Port, vid = p.Vid, pid = p.Pid, serial = "x" }).ToArray() };
                     break;
-                case "identify": reply = new { ok = true, chip = Chip, mac = "8C:FD:49:B7:09:50", flash = "16MB" }; break;
+                case "identify": reply = new { ok = true, chip = Chip, mac = "02:00:00:00:00:01", flash = "16MB" }; break;
                 case "digests":
                     reply = new { ok = true, spans = Arg("--spans").Split(',').Select(s =>
                     {

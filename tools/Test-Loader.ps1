@@ -97,6 +97,9 @@ Assert-PlainDirectory $projectRoot
 # Documentation preflight is offline and fail-closed, before any SDK/build work.
 & (Join-Path $PSScriptRoot 'Test-LoaderDocumentation.ps1') -Root $projectRoot
 & (Join-Path $PSScriptRoot 'Test-LoaderDocumentation.Tests.ps1') -Root $projectRoot
+# Publication-safety scan (I-286): no real board MAC, user path, key or token in the repository.
+& (Join-Path $PSScriptRoot 'Test-LoaderPublicationSafety.ps1') -Root $projectRoot
+& (Join-Path $PSScriptRoot 'Test-LoaderPublicationSafety.Tests.ps1') -Root $projectRoot
 $validationRoot = New-LoaderValidationRun $EvidenceRoot 'LimitedUnderground.Loader.Validation'
 $runId = Split-Path -Leaf $validationRoot
 Write-NewJson (Join-Path $validationRoot 'ownership.json') @{run_id=$runId; created_utc=[DateTime]::UtcNow.ToString('o')}
