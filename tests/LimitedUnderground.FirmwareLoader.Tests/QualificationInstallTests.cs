@@ -31,6 +31,7 @@ internal static class QualificationInstallTests
         ("L9 tester flow: worker status carries the next step and a support file without board identifiers", StatusCarriesNextStepAndSupportFile),
         ("L7 install: real bench preservation plan accepts only whole sectors in the app partition", BindingGeometry),
         ("L7 install: pinned helper digest and embedded key match the committed files", PinsMatchFiles),
+        ("I-285 install: a board swapped on the same port at any step stops in plain words and gets nothing", SwappedBoardStopsInstall),
     };
 
     private static void Require(bool ok, string what)
@@ -406,6 +407,38 @@ internal static class QualificationInstallTests
     {
         Require(prepared.Workflow is null && prepared.Detail.Contains("Nothing was written", StringComparison.Ordinal), what + " says nothing was written: " + prepared.Detail);
         RequireSupportEmail(prepared.Detail, what);
+    }
+
+    private static void SwappedBoardStopsInstall()
+    {
+        // Before admission: the two read-only checksum reads (digests #1 and #2).
+        foreach (int occurrence in new[] { 1, 2 })
+        {
+            using var bench = new Bench();
+            bench.Helper.SwapOnCommand = "digests"; bench.Helper.SwapOnOccurrence = occurrence;
+            var stopped = bench.Prepare();
+            Require(stopped.Heading == "A different board answered" && bench.NothingWritten, $"checksum read #{occurrence}: " + stopped.Heading);
+            RequireNothingWrittenAndSupport(stopped, "a different board answered");
+        }
+        // During the attempt: before the write (digests #3), at the write, at readback (digests #4), at boot.
+        foreach (var (command, occurrence, written) in new[] { ("digests", 3, false), ("write", 1, false), ("digests", 4, true), ("boot", 1, true) })
+        {
+            using var bench = new Bench();
+            var prepared = bench.Prepare();
+            Require(prepared.Workflow is not null, "prepared: " + prepared.Heading);
+            var workflow = prepared.Workflow!;
+            workflow.SelectedChoice = workflow.Choices[0];
+            workflow.Confirmed = true;
+            bench.Helper.SwapOnCommand = command; bench.Helper.SwapOnOccurrence = occurrence;
+            workflow.StartAsync().GetAwaiter().GetResult();
+            string what = $"swap before {command} #{occurrence}";
+            Require(workflow.Heading != "Update verified" && workflow.Detail.Contains("A different board answered", StringComparison.Ordinal),
+                what + ": plain stop: " + workflow.Heading + " / " + workflow.Detail);
+            Require(workflow.NextStep.Contains("Connect only the approved board", StringComparison.Ordinal), what + ": next step: " + workflow.NextStep);
+            Require(bench.Helper.Boots == 0, what + ": the swapped-in board was not reset or booted");
+            Require(bench.Helper.Flash.AsSpan().SequenceEqual(bench.Before) != written, what + ": only the approved board was written, before the swap");
+            Require(bench.Store is not null && bench.Store.HasUnresolvedOperation, what + ": the attempt stays unresolved (fail closed)");
+        }
     }
 
     private static void BoardProblemsArePlain()

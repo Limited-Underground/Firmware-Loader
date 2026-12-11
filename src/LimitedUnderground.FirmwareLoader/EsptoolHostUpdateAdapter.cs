@@ -117,7 +117,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
             // The worker supplies its pinned private directory. Hold the staged bytes open
             // through the helper invocation so later opens cannot modify or replace them.
             using var pin = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var result = await Run(new[] { "write", "--port", board.Port, "--offset", "0x" + offset.ToString("X"), "--file", file },
+            var result = await RunBound(board, new[] { "write", "--port", board.Port, "--mac", board.Mac, "--offset", "0x" + offset.ToString("X"), "--file", file },
                 limits.Write, cancellation).ConfigureAwait(false);
             if (result.GetProperty("md5").GetString() != HostRegionCheck.Md5Hex(image) ||
                 result.GetProperty("offset").GetInt64() != offset || result.GetProperty("length").GetInt64() != image.Length)
@@ -150,7 +150,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         string? digest; bool protectedOk;
         lock (gate) { digest = writtenSha256; protectedOk = protectedMatched; }
         if (digest is null) throw new InvalidOperationException("no verified write");
-        var result = await Run(new[] { "boot", "--port", board.Port, "--seconds", limits.BootWatchSeconds.ToString() },
+        var result = await RunBound(board, new[] { "boot", "--port", board.Port, "--mac", board.Mac, "--seconds", limits.BootWatchSeconds.ToString() },
             limits.Boot, cancellation).ConfigureAwait(false);
         bool healthy = result.GetProperty("loaded").GetBoolean() && result.GetProperty("healthy").GetBoolean();
         // Adapter-asserted identity: the app runs from the written offset and passed its own boot
@@ -185,7 +185,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
     private async Task<string[]> Digests(EsptoolBoardIdentity board, (uint Offset, uint Length)[] layout, CancellationToken cancellation)
     {
         string list = string.Join(",", layout.Select(s => "0x" + s.Offset.ToString("X") + ":0x" + s.Length.ToString("X")));
-        var result = await Run(new[] { "digests", "--port", board.Port, "--spans", list }, limits.Digests, cancellation).ConfigureAwait(false);
+        var result = await RunBound(board, new[] { "digests", "--port", board.Port, "--mac", board.Mac, "--spans", list }, limits.Digests, cancellation).ConfigureAwait(false);
         var items = result.GetProperty("spans").EnumerateArray().ToArray();
         if (items.Length != layout.Length) throw new InvalidDataException("digest count");
         var digests = new string[layout.Length];
@@ -206,6 +206,32 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
             throw new InvalidOperationException("flash helper refused");
         return result.Json;
     }
+
+    // I-285: every step after selection (digests, write, boot) reopens the port, so each one is
+    // bound to the board approved at selection. The helper checks the MAC on that same connection
+    // before anything else and sends a different board nothing; the reply must also name the
+    // approved MAC. Either failure ends this selection: no later step can run without a new one.
+    private async Task<JsonElement> RunBound(EsptoolBoardIdentity board, string[] arguments, TimeSpan limit, CancellationToken cancellation)
+    {
+        var result = await runner.RunAsync(arguments, limit, cancellation).ConfigureAwait(false);
+        bool changed = result.Json.ValueKind == JsonValueKind.Object &&
+            result.Json.TryGetProperty("board_changed", out var flag) && flag.ValueKind == JsonValueKind.True;
+        if (!changed && result.ExitCode == 0 && result.Json.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
+        {
+            if (result.Json.TryGetProperty("mac", out var mac) && mac.ValueKind == JsonValueKind.String &&
+                string.Equals(mac.GetString(), board.Mac, StringComparison.Ordinal)) return result.Json;
+            changed = true;
+        }
+        if (!changed) throw new InvalidOperationException("flash helper refused");
+        lock (gate)
+        {
+            if (selection?.Identity is EsptoolBoardIdentity current && ReferenceEquals(current, board))
+            {
+                selection = null; spans = null; before = null; writtenIndex = -1; writtenSha256 = null; protectedMatched = false;
+            }
+        }
+        throw new HostBoardChangedException();
+    }
 }
 
 // Neutral names for the bench writer facts other code needs (the release builder), so that only
@@ -214,7 +240,7 @@ internal static class BenchFlash
 {
     // SHA-256 of tools/flash-helper/lu_flash_helper.py, the copy shipped next to the Loader.
     // A test checks it equals the committed file; the runner refuses any other helper.
-    internal const string HelperSha256 = "26094DB746986CC172A2BB12DB88FA17381BB29A324767568739D5A441DB37EF";
+    internal const string HelperSha256 = "20399E49666EC765CE771ACC4A93BFCFFB9641A5163E72FE41EC0C90042FBDB9";
     internal static IBenchBoard CreateBoard(IFlashHelperRunner runner, string? protectedImageDirectory = null) =>
         new EsptoolHostUpdateAdapter(runner, EsptoolAdapterLimits.Bench, protectedImageDirectory);
 

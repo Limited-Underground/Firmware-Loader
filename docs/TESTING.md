@@ -30,6 +30,14 @@ The [scan](../tools/Test-LoaderPublicationSafety.ps1) and its [fixtures](../tool
 
 The full gate runs both right after the documentation checks, so the hosted Loader CI fails on a finding.
 
+## Flash helper host test
+
+[test_lu_flash_helper.py](../tests/flash-helper/test_lu_flash_helper.py) runs the [flash helper](../tools/flash-helper/lu_flash_helper.py) against fake esptool and serial modules (no device, no port). It checks that `digests`, `write` and `boot` run only on the board approved at selection and give a different board on the same port nothing (I-285). The hosted Loader CI runs it before the full gate; run it locally with Python 3:
+
+```powershell
+python -I tests/flash-helper/test_lu_flash_helper.py
+```
+
 ## Full gate
 
 From the intended checkout, run `./tools/Test-Loader.ps1` using PowerShell 7.5 or newer; the older synthetic qualification used 7.6.5, while the November 2 hosted receipt records 7.6.9. Windows PowerShell 5.1 is not supported by this candidate. Both LUF_UI_ONLY and LUF_STORE_ONLY must differ from the exact string `1`; the full wrapper refuses focused selection rather than resetting the caller's flags. An installed stable .NET 10 SDK is required: the wrapper selects the highest installed stable `10.0.x` SDK, consistent with the repository `global.json` (major/minor 10.0, latest feature band, no previews). No tool installation or online package retrieval is part of validation.

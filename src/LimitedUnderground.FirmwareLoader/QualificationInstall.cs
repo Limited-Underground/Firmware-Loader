@@ -308,6 +308,10 @@ internal static class QualificationInstaller
             bootMd5 = await board.ChipMd5Async(selection, bootOffset, bootLength, cancellation).ConfigureAwait(true);
             appMd5 = await board.ChipMd5Async(selection, appOffset, appLength, cancellation).ConfigureAwait(true);
         }
+        catch (HostBoardChangedException)
+        {
+            return No("A different board answered", "Nothing was written. The board that answered is not the one that was just checked. Connect only your assigned board, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + ".");
+        }
         catch (Exception ex) when (BoardStopped(ex, cancellation)) { return BoardDidNotRespond(); }
         var observed = QualificationInstall.ObservedState(manifest, bootMd5, appMd5, helperSha256);
 

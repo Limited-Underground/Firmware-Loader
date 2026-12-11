@@ -6,6 +6,9 @@ internal enum HostUpdateState { DeviceUnselected, Ready, Writing, Readback, Boot
 internal enum HostBindingFault { None, Cancelled, AuthorityChanged, DeviceUnselected, DeviceDisconnected,
     DeviceChanged, DeviceNotSupported, ProfileIncomplete, JournalState, CheckFailed }
 internal sealed record HostSelection(object Identity, ulong Generation, string Target, string Model, string Adapter);
+// I-285: an adapter command found a different board on the selected connection and sent it
+// nothing. Fixed message; it never carries a device identifier.
+internal sealed class HostBoardChangedException() : InvalidOperationException("a different board answered on the selected connection");
 internal sealed record HostAdapterProfile(int WriteMilliseconds, int ReadMilliseconds, int BootMilliseconds,
     int TotalMilliseconds, int MaximumChunk, bool SideEffectsApproved, bool BootApproved);
 // D-063: a write is verified by the chip's own MD5 of the written region (transfer integrity;
@@ -295,6 +298,7 @@ internal sealed class HostUpdateEngine
         }
         catch (OperationCanceledException) { Stop("cancelled"); }
         catch (TimeoutException) { Stop("deadline"); }
+        catch (HostBoardChangedException) { BindingFault = HostBindingFault.DeviceChanged; Stop("board-changed"); }
         catch (Exception) { Stop("adapter-or-authority-failure"); }
         finally
         {
