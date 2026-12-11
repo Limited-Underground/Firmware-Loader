@@ -23,6 +23,7 @@ internal static class EsptoolHostUpdateAdapterTests
         ("I-285 every reopen after selection names the approved board", EveryReopenNamesApprovedBoard),
         ("I-285 a board swapped on the same port is refused at each step and gets nothing", SwappedBoardRefusedAtEachStep),
         ("I-285 a reply from a different board is refused even if the helper accepted it", ReplyFromDifferentBoardRefused),
+        ("I-285 a start-up log not attributed to the approved board is not healthy", BootNotAttributedIsNotHealthy),
     };
 
     private static void Require(bool ok, string what)
@@ -61,6 +62,8 @@ internal static class EsptoolHostUpdateAdapterTests
         internal int SwapOnOccurrence = 1;
         // A reply naming another board although the helper accepted the step.
         internal string? EchoMac;
+        // The board the start-up log was attributed to (the port's USB serial number); "" = none.
+        internal string? BootMac;
         internal readonly List<string[]> Calls = new();
         internal int Boots;
 
@@ -110,7 +113,7 @@ internal static class EsptoolHostUpdateAdapterTests
                     if (TouchNvsOnWrite) Flash[0xD000] ^= 1;
                     reply = new { ok = true, offset = at, length = image.Length, md5 = Convert.ToHexString(MD5.HashData(Flash.AsSpan(at, image.Length))), mac = echo };
                     break;
-                case "boot": Boots++; reply = new { ok = true, loaded = true, healthy = Healthy, lines = 40, mac = echo }; break;
+                case "boot": Boots++; reply = new { ok = true, loaded = true, healthy = Healthy, lines = 40, mac = echo, boot_mac = BootMac ?? echo }; break;
                 default: throw new InvalidOperationException("unknown command");
             }
             var json = JsonSerializer.SerializeToElement(reply);
@@ -309,6 +312,20 @@ internal static class EsptoolHostUpdateAdapterTests
             Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None)), what + ": no later write");
             Throws(() => Wait(adapter.BootAsync(selection, CancellationToken.None)), what + ": no later boot");
             Require(helper.Commands.Count == calls, what + ": no command after the refusal");
+        }
+    }
+
+    private static void BootNotAttributedIsNotHealthy()
+    {
+        foreach (var other in new[] { "", FakeHelper.OtherMac })
+        {
+            var (helper, adapter, selection) = Board();
+            helper.BootMac = other;
+            var image = Image();
+            Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+            Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
+            var boot = Wait(adapter.BootAsync(selection, CancellationToken.None));
+            Require(!boot.Healthy && boot.ImageDigest == "", "start-up log of '" + other + "' is not the approved board's");
         }
     }
 

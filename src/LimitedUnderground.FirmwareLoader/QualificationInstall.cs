@@ -265,6 +265,10 @@ internal static class QualificationInstaller
         string keyDigest = HostReleaseAdmission.Digest(trustedKey);
         if (manifest.Text("publicKeyFingerprint") != keyDigest)
             return No("Release not signed for this Loader", "The record names a different signing key. " + Kept);
+        // The record binds the flash helper it was made for. A release signed for an earlier helper
+        // (before I-285) is refused here in plain words; full admission below enforces it again.
+        if (manifest.Text("writerProfileDigest") != HostReleaseAdmission.Digest(QualificationReleaseBuilder.WriterProfile(helperSha256)))
+            return No("Release made for an earlier Loader", "Nothing was written. This release was signed for an earlier version of the Firmware Loader's flash helper. Ask " + LoaderUpdateWorkflow.SupportAt + " for the release signed for this Loader.");
 
         // L9: every board read here is read-only. A board that is not the supported model, or that
         // stops answering (cable pulled, held by another program, time limit), gets its own plain

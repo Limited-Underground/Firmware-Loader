@@ -24,8 +24,16 @@ class Board:
     """The board on the port, and a log of what was done to it."""
 
     def __init__(self):
-        self.mac = APPROVED
+        self.reset_to(APPROVED)
+
+    def reset_to(self, mac, serials=None):
+        self.mac = mac
         self.log = []
+        # USB serial numbers the OS reports for the port, one per listing (the last one repeats);
+        # None means the port is not listed (re-enumerating).
+        self.serials = list(serials) if serials is not None else [mac]
+        self.mac_error = False
+        self.write_error = None
 
 
 BOARD = Board()
@@ -44,6 +52,8 @@ class FakeEsp:
 
     def read_mac(self):
         BOARD.log.append("read_mac")
+        if BOARD.mac_error:
+            raise OSError("MAC read failed")
         return bytes(int(part, 16) for part in BOARD.mac.split(":"))
 
     def run_stub(self):
@@ -66,7 +76,12 @@ def install_fakes():
     cmds.attach_flash = lambda esp: None
     cmds.detect_flash_size = lambda esp: "16MB"
     cmds.flash_size_bytes = lambda size: 16 * 1024 * 1024
-    cmds.write_flash = lambda esp, items, **kw: BOARD.log.append("write_flash")
+    def write_flash(esp, items, **kw):
+        if BOARD.write_error is not None:
+            raise BOARD.write_error
+        BOARD.log.append("write_flash")
+
+    cmds.write_flash = write_flash
     cmds.reset_chip = lambda esp, mode: BOARD.log.append("reset")
     esptool.cmds = cmds
     serial = types.ModuleType("serial")
@@ -87,9 +102,25 @@ def install_fakes():
         def readline(self):
             return b"lu_ident partition=0x10000 self_check=PASS\n"
 
+    class PortInfo:
+        def __init__(self, serial_number):
+            self.device = "COMX"
+            self.serial_number = serial_number
+
+    def comports():
+        BOARD.log.append("list")
+        value = BOARD.serials.pop(0) if len(BOARD.serials) > 1 else BOARD.serials[0]
+        return [] if value is None else [PortInfo(value)]
+
+    tools = types.ModuleType("serial.tools")
+    list_ports = types.ModuleType("serial.tools.list_ports")
+    list_ports.comports = comports
+    tools.list_ports = list_ports
+    serial.tools = tools
     serial.Serial = Serial
     serial.SerialException = SerialException
-    sys.modules.update({"esptool": esptool, "esptool.cmds": cmds, "serial": serial})
+    sys.modules.update({"esptool": esptool, "esptool.cmds": cmds, "serial": serial,
+                        "serial.tools": tools, "serial.tools.list_ports": list_ports})
 
 
 def load_helper():
@@ -127,13 +158,13 @@ def main():
         }
         for name, argv in steps.items():
             # The approved board: the step runs and the reply names it.
-            BOARD.mac, BOARD.log = APPROVED, []
+            BOARD.reset_to(APPROVED)
             code, reply = run(helper, argv + ["--mac", APPROVED])
             assert code == 0 and reply["ok"] and reply["mac"] == APPROVED, (name, reply)
             assert BOARD.log.index("read_mac") < BOARD.log.index("run_stub"), (name, BOARD.log)
             passed += 1
             # A different board on the same port: refused on that connection, given nothing.
-            BOARD.mac, BOARD.log = OTHER, []
+            BOARD.reset_to(OTHER)
             code, reply = run(helper, argv + ["--mac", APPROVED])
             assert code == 1 and reply == {"ok": False, "board_changed": True,
                                            "error": "a different board answered on this port"}, (name, reply)
@@ -141,7 +172,7 @@ def main():
             passed += 1
             # No approved MAC: argparse stops before connecting (no JSON line; the Loader's
             # runner refuses that). A malformed one: refused before connecting.
-            BOARD.mac, BOARD.log = APPROVED, []
+            BOARD.reset_to(APPROVED)
             try:
                 run(helper, argv)
                 raise AssertionError((name, "ran without --mac"))
@@ -149,13 +180,54 @@ def main():
                 assert stop.code != 0 and "connect" not in BOARD.log, (name, BOARD.log)
             passed += 1
             for bad in ("0a" + APPROVED[2:], "02:00:00:00:00", APPROVED + " "):
-                BOARD.mac, BOARD.log = APPROVED, []
+                BOARD.reset_to(APPROVED)
                 code, reply = run(helper, argv + ["--mac", bad])
                 assert code == 1 and not reply["ok"] and "board_changed" not in reply, (name, bad, reply)
                 assert "connect" not in BOARD.log, (name, bad, BOARD.log)
                 passed += 1
+        # A failed MAC read releases the port and sends nothing more.
+        for name, argv in steps.items():
+            BOARD.reset_to(APPROVED)
+            BOARD.mac_error = True
+            code, reply = run(helper, argv + ["--mac", APPROVED])
+            assert code == 1 and not reply["ok"] and "board_changed" not in reply, (name, reply)
+            assert BOARD.log == ["connect", "read_mac", "close"], (name, BOARD.log)
+            passed += 1
+        boot = steps["boot"] + ["--mac", APPROVED]
+        # Boot watch: the start-up log counts for the approved board only when the port's USB
+        # serial number (the ESP32-S3 reports its MAC there) is the approved MAC.
+        for reported in (APPROVED.replace(":", "-").lower(), APPROVED.replace(":", "")):
+            BOARD.reset_to(APPROVED, [None, reported])
+            code, reply = run(helper, boot)
+            assert code == 0 and reply["healthy"] and reply["boot_mac"] == APPROVED, reply
+            assert BOARD.log.index("reset") < BOARD.log.index("watch"), BOARD.log
+            passed += 1
+        # A different board on the port after the reset: stopped before its log is read.
+        BOARD.reset_to(APPROVED, [OTHER])
+        code, reply = run(helper, boot)
+        assert code == 1 and reply.get("board_changed") is True, reply
+        assert "reset" in BOARD.log and "watch" not in BOARD.log, BOARD.log
+        passed += 1
+        # A different board by the time the start-up lines were seen: stopped, not attributed.
+        BOARD.reset_to(APPROVED, [APPROVED, OTHER])
+        code, reply = run(helper, boot)
+        assert code == 1 and reply.get("board_changed") is True, reply
+        passed += 1
+        # No USB serial number reported: the log is not attributed to the approved board.
+        for serials in ([""], ["not-a-mac"], [APPROVED, None]):
+            BOARD.reset_to(APPROVED, serials)
+            code, reply = run(helper, boot)
+            assert code == 0 and reply["boot_mac"] == "", (serials, reply)
+            passed += 1
+        # BaseException (for example an interrupt) during a write: one JSON refusal, port released.
+        BOARD.reset_to(APPROVED)
+        BOARD.write_error = KeyboardInterrupt()
+        code, reply = run(helper, steps["write"] + ["--mac", APPROVED])
+        assert code == 1 and not reply["ok"] and reply["error"].startswith("KeyboardInterrupt"), reply
+        assert BOARD.log[-1] == "close" and "write_flash" not in BOARD.log, BOARD.log
+        passed += 1
         # identify needs no approved MAC: it is how the board is chosen.
-        BOARD.mac, BOARD.log = OTHER, []
+        BOARD.reset_to(OTHER)
         code, reply = run(helper, ["identify", "--port", "COMX"])
         assert code == 0 and reply["mac"] == OTHER, reply
         passed += 1

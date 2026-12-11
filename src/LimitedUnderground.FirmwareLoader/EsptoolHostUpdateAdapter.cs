@@ -152,7 +152,11 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         if (digest is null) throw new InvalidOperationException("no verified write");
         var result = await RunBound(board, new[] { "boot", "--port", board.Port, "--mac", board.Mac, "--seconds", limits.BootWatchSeconds.ToString() },
             limits.Boot, cancellation).ConfigureAwait(false);
-        bool healthy = result.GetProperty("loaded").GetBoolean() && result.GetProperty("healthy").GetBoolean();
+        // I-285: the start-up log is read on a new connection after the reset. It counts only when
+        // the helper attributes it to the approved board (the port's USB serial number is its MAC).
+        bool attributed = result.TryGetProperty("boot_mac", out var bootMac) && bootMac.ValueKind == JsonValueKind.String &&
+            string.Equals(bootMac.GetString(), board.Mac, StringComparison.Ordinal);
+        bool healthy = result.GetProperty("loaded").GetBoolean() && result.GetProperty("healthy").GetBoolean() && attributed;
         // Adapter-asserted identity: the app runs from the written offset and passed its own boot
         // self-check (bootloader line plus self-check line, or Trail's lu_ident line, Trail PR #245),
         // after the chip checksum of the written region matched the admitted image.
@@ -240,7 +244,7 @@ internal static class BenchFlash
 {
     // SHA-256 of tools/flash-helper/lu_flash_helper.py, the copy shipped next to the Loader.
     // A test checks it equals the committed file; the runner refuses any other helper.
-    internal const string HelperSha256 = "20399E49666EC765CE771ACC4A93BFCFFB9641A5163E72FE41EC0C90042FBDB9";
+    internal const string HelperSha256 = "23DB75A8F3194D64E5BF46CC2FF54650759FF680A1CF4211CFC3DEE348BC86A9";
     internal static IBenchBoard CreateBoard(IFlashHelperRunner runner, string? protectedImageDirectory = null) =>
         new EsptoolHostUpdateAdapter(runner, EsptoolAdapterLimits.Bench, protectedImageDirectory);
 
