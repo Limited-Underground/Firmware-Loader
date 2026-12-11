@@ -17,6 +17,10 @@
 # I-285: digests, write and boot take the MAC approved at selection (--mac) and check it on
 # this same connection before anything else; a different board gets nothing and the reply is
 # {"ok": false, "board_changed": true}. Their replies carry the MAC that answered.
+# boot then watches the start-up log on a new connection. That connection is bound by the USB
+# serial number Windows reports for the port: the ESP32-S3's built-in USB serial reports its MAC
+# there. It is read before each reopen and again once the start-up lines are seen; a different
+# MAC stops with board_changed, a missing one leaves "boot_mac" empty (not attributed).
 import argparse
 import contextlib
 import json
@@ -68,21 +72,42 @@ def connect(port, expected_mac=None):
     if esptool.__version__ != REQUIRED_ESPTOOL:
         raise RuntimeError("esptool version " + esptool.__version__)
     esp = cmds.detect_chip(port=port, connect_mode="default-reset", connect_attempts=1)
-    if esp.CHIP_NAME != REQUIRED_CHIP:
+    try:
+        if esp.CHIP_NAME != REQUIRED_CHIP:
+            raise RuntimeError("chip " + esp.CHIP_NAME)
+        # I-285: bind this connection to the approved board before the stub, any read or any write.
+        if expected_mac is not None and mac_of(esp) != expected_mac:
+            raise BoardChanged()
+        esp = esp.run_stub()
+        cmds.attach_flash(esp)
+        size = cmds.detect_flash_size(esp)
+        if size != REQUIRED_FLASH:
+            raise RuntimeError("flash size " + str(size))
+        esp.flash_set_parameters(cmds.flash_size_bytes(size))
+        return esp
+    except BaseException:
+        # Any failure here (including a failed MAC read) releases the port; nothing was sent.
         esp._port.close()
-        raise RuntimeError("chip " + esp.CHIP_NAME)
-    # I-285: bind this connection to the approved board before the stub, any read or any write.
-    if expected_mac is not None and mac_of(esp) != expected_mac:
-        esp._port.close()
+        raise
+
+
+def port_mac(port):
+    """The MAC the OS reports as the port's USB serial number, "" if none, None if the port is gone."""
+    from serial.tools import list_ports
+    for p in list_ports.comports():
+        if p.device == port:
+            serial_number = (p.serial_number or "").upper().replace("-", ":")
+            if re.fullmatch(r"[0-9A-F]{12}", serial_number):
+                serial_number = ":".join(serial_number[i:i + 2] for i in range(0, 12, 2))
+            return serial_number if MAC_FORM.match(serial_number) else ""
+    return None
+
+
+def attributed(reported, mac):
+    """True if the port reports the approved MAC, False if it reports none; a different MAC stops."""
+    if reported and reported != mac:
         raise BoardChanged()
-    esp = esp.run_stub()
-    cmds.attach_flash(esp)
-    size = cmds.detect_flash_size(esp)
-    if size != REQUIRED_FLASH:
-        esp._port.close()
-        raise RuntimeError("flash size " + str(size))
-    esp.flash_set_parameters(cmds.flash_size_bytes(size))
-    return esp
+    return reported == mac
 
 
 def cmd_list(_args):
@@ -153,13 +178,21 @@ def cmd_boot(args):
         raise ValueError("seconds")
     mac = approved_mac(args.mac)
     esp = connect(args.port, mac)
-    answered = mac_of(esp)
-    cmds.reset_chip(esp, "hard-reset")
-    esp._port.close()
+    try:
+        answered = mac_of(esp)
+        cmds.reset_chip(esp, "hard-reset")
+    finally:
+        esp._port.close()
     deadline = time.monotonic() + seconds
     loaded = healthy = False
+    bound = True
     lines = 0
     while time.monotonic() < deadline and not (loaded and healthy):
+        reported = port_mac(args.port)
+        if reported is None:
+            time.sleep(0.2)  # the USB port re-enumerates after reset
+            continue
+        bound = attributed(reported, mac) and bound
         try:
             with serial.Serial(args.port, 115200, timeout=0.5) as link:
                 while time.monotonic() < deadline and not (loaded and healthy):
@@ -174,7 +207,10 @@ def cmd_boot(args):
                         loaded = healthy = True
         except (OSError, serial.SerialException):
             time.sleep(0.2)  # the USB port re-enumerates after reset
-    return {"ok": True, "loaded": loaded, "healthy": healthy, "lines": lines, "mac": answered}
+    if loaded and healthy:
+        bound = attributed(port_mac(args.port), mac) and bound
+    return {"ok": True, "loaded": loaded, "healthy": healthy, "lines": lines, "mac": answered,
+            "boot_mac": mac if bound else ""}
 
 
 def main(argv):

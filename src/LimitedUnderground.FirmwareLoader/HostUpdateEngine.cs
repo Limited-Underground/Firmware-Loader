@@ -87,6 +87,8 @@ internal sealed class HostUpdateEngine
     internal HostUpdateState State { get; private set; }
     internal string Refusal { get; private set; } = "";
     internal bool BytesVerified { get; private set; }
+    // The write command returned and its own chip checksum matched (I-285 stop wording).
+    internal bool WriteConfirmed { get; private set; }
     internal HostBindingFault BindingFault { get; private set; }
     internal bool AttemptStarted => Volatile.Read(ref started) != 0;
     internal Task WhenQuiescent => AttemptStarted ? quiescence.Task : Task.CompletedTask;
@@ -262,6 +264,7 @@ internal sealed class HostUpdateEngine
             long phaseStart = milliseconds();
             pending = Submit(() => adapter.WriteAsync(selection!, release.Manifest.Offset, bytes, profile.MaximumChunk, commandCancellation.Token), firstMutation: true);
             await pending.WaitAsync(TimeSpan.FromMilliseconds(budget), commandCancellation.Token).ConfigureAwait(false);
+            WriteConfirmed = true;
             CheckPhase(phaseStart, budget);
             if (!CheckBinding()) { Stop("changed-after-write"); return; }
             State = recovery ? HostUpdateState.RecoveryReadback : HostUpdateState.Readback;

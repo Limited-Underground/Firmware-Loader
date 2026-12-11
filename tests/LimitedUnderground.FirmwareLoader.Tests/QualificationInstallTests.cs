@@ -32,6 +32,8 @@ internal static class QualificationInstallTests
         ("L7 install: real bench preservation plan accepts only whole sectors in the app partition", BindingGeometry),
         ("L7 install: pinned helper digest and embedded key match the committed files", PinsMatchFiles),
         ("I-285 install: a board swapped on the same port at any step stops in plain words and gets nothing", SwappedBoardStopsInstall),
+        ("I-285 install: a release signed for the earlier flash helper is refused in plain words before any board access", RefusesReleaseForEarlierHelper),
+        ("I-285 install: a start-up log not attributed to the approved board is not verified", BootNotAttributedNotVerified),
     };
 
     private static void Require(bool ok, string what)
@@ -56,7 +58,7 @@ internal static class QualificationInstallTests
         internal byte[] Before;
         internal long Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        internal Bench(Action<JsonObject>? change = null, bool sign = true, ulong generation = 2, ulong currentGeneration = 1)
+        internal Bench(Action<JsonObject>? change = null, bool sign = true, ulong generation = 2, ulong currentGeneration = 1, string? releaseHelperSha256 = null)
         {
             Directory.CreateDirectory(Root);
             Board = BenchFlash.CreateBoard(Helper);
@@ -66,7 +68,7 @@ internal static class QualificationInstallTests
             Before = (byte[])Helper.Flash.Clone();
             Require(Controller.SelectProduct("opentrail"), "select product");
             var release = QualificationReleaseBuilder.Build(new QualificationInputs(Candidate, Current, Boot, "trail/8f3c18a test",
-                generation, currentGeneration, 1, Now - 1000, BenchFlash.HelperSha256));
+                generation, currentGeneration, 1, Now - 1000, releaseHelperSha256 ?? BenchFlash.HelperSha256));
             var node = JsonNode.Parse(release.Manifest)!.AsObject();
             node["publicKeyFingerprint"] = HostReleaseAdmission.Digest(Key.ExportSubjectPublicKeyInfo());
             var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
@@ -435,10 +437,36 @@ internal static class QualificationInstallTests
             Require(workflow.Heading != "Update verified" && workflow.Detail.Contains("A different board answered", StringComparison.Ordinal),
                 what + ": plain stop: " + workflow.Heading + " / " + workflow.Detail);
             Require(workflow.NextStep.Contains("Connect only the approved board", StringComparison.Ordinal), what + ": next step: " + workflow.NextStep);
+            Require(workflow.Detail.Contains(written ? "The approved board was written before that" : "Nothing was written to either board", StringComparison.Ordinal),
+                what + ": the stop says whether a write was confirmed: " + workflow.Detail);
             Require(bench.Helper.Boots == 0, what + ": the swapped-in board was not reset or booted");
             Require(bench.Helper.Flash.AsSpan().SequenceEqual(bench.Before) != written, what + ": only the approved board was written, before the swap");
             Require(bench.Store is not null && bench.Store.HasUnresolvedOperation, what + ": the attempt stays unresolved (fail closed)");
         }
+    }
+
+    private static void RefusesReleaseForEarlierHelper()
+    {
+        // The release builder binds the helper digest; the one before I-285 is the realistic old value.
+        using var bench = new Bench(releaseHelperSha256: "26094DB746986CC172A2BB12DB88FA17381BB29A324767568739D5A441DB37EF");
+        var refused = bench.Prepare();
+        Require(refused.Workflow is null && refused.Heading == "Release made for an earlier Loader", "plain heading: " + refused.Heading);
+        RequireNothingWrittenAndSupport(refused, "release for the earlier helper");
+        Require(bench.Helper.Commands.Count == 0 && !bench.Pin.IsPinned, "refused before any board access");
+    }
+
+    private static void BootNotAttributedNotVerified()
+    {
+        using var bench = new Bench();
+        var prepared = bench.Prepare();
+        Require(prepared.Workflow is not null, "prepared: " + prepared.Heading);
+        var workflow = prepared.Workflow!;
+        workflow.SelectedChoice = workflow.Choices[0];
+        workflow.Confirmed = true;
+        bench.Helper.BootMac = "";
+        workflow.StartAsync().GetAwaiter().GetResult();
+        Require(workflow.Heading != "Update verified" && bench.Store is not null && bench.Store.HasUnresolvedOperation,
+            "unattributed start-up is not verified: " + workflow.Heading);
     }
 
     private static void BoardProblemsArePlain()

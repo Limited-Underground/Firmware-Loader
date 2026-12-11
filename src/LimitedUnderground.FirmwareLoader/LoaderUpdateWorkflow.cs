@@ -391,7 +391,8 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
         bool bindingChanged = engine.BindingFault is not (HostBindingFault.None or HostBindingFault.Cancelled);
         return engine.Refusal switch
         {
-            "board-changed" => BoardChanged + " The approved board may already have been changed by this attempt.",
+            "board-changed" when engine.WriteConfirmed => BoardChanged + " The approved board was written before that, but the result was not verified.",
+            "board-changed" => BoardChanged + " Nothing was written to either board.",
             "independent-readback" => "Readback did not match the admitted image or its protected regions.",
             "boot-identity-health" => "Startup did not report the exact firmware identity, health and protected state.",
             "deadline" => "The device did not finish within its time limit.",
