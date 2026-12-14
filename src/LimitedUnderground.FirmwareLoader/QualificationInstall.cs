@@ -327,6 +327,7 @@ internal static class QualificationInstaller
         {
             "production-binding" => "The board is not running the firmware this release expects, or the release files do not match the record. " + Kept,
             "signature" => "The signature does not match the owner's key. " + Kept,
+            ProductionAdmissionState.StorageFailure => LoaderUpdateWorkflow.AdmissionStorageMessage + " Nothing was written.",
             "persisted-clock-or-policy" => "This PC's clock is earlier than a previous check, or this release is older than one already used on this PC. Nothing was written. Check that the Windows date and time are correct. If they are, contact " + LoaderUpdateWorkflow.SupportAt + ".",
             "signer-policy" => "The release expiry or signing policy does not permit this install. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
             "manifest-binding" or "address-plan" => "This release does not match the supported board or firmware layout. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
@@ -343,15 +344,17 @@ internal static class QualificationInstaller
         var store = openStore();
         var profile = QualificationInstall.Profile();
 
+        LoaderUpdateWorkflow? workflow = null;
         HostUpdateEngine Factory(bool recovery, HostSelection _)
         {
             if (recovery) throw new InvalidOperationException("Restoring the previous firmware uses its own signed release (L8).");
             if (!ProductionUpdateComposition.TryCreate(controller, context, inspection, () => inspection, admitted, binding,
-                    () => policy, () => observed, clock, board, store, milliseconds, profile, out var engine) || engine is null)
+                    () => policy, () => observed, clock, board, store, milliseconds, profile, out var engine,
+                    admissionStorageFailed: workflow!.ReportAdmissionStorageFailure) || engine is null)
                 throw new InvalidOperationException("composition refused");
             return engine;
         }
-        var workflow = new LoaderUpdateWorkflow([selection], Factory, production: true,
+        workflow = new LoaderUpdateWorkflow([selection], Factory, production: true,
             qualificationBoardName: assignment is null ? "Board A" : "Assigned board");
         if (assignment is not null)
             return new(workflow, "Assigned board ready", "Review the assigned MeshTrail board and signed release before confirming.");
