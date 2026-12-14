@@ -87,7 +87,7 @@ internal static class MachineRecoveryStorePolicy
             using (OpenDailyFile("production-admission.state")) { }
             if (HasPendingDailyAssignment()) throw new IOException("daily-setup");
             assignment = opened;
-            admission = new ProductionAdmissionState(Path.Combine(DailyRoot, "production-admission.state"));
+            admission = new ProductionAdmissionState(Path.Combine(DailyRoot, "production-admission.state"), protectedFile: true);
             return new DailyStateGuard(opened, new PinnedChain(handles), machine);
         }
         catch
