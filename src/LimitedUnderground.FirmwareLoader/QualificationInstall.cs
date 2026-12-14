@@ -202,6 +202,9 @@ internal interface IBenchBoard : IHostUpdateAdapter
     string? MacOf(HostSelection selection);
 }
 
+// Permission for one disruptive inspection only. Writing still requires the workflow confirmation.
+internal enum BoardCheckConsent { Declined, Granted }
+
 internal sealed record QualificationPrepared(LoaderUpdateWorkflow? Workflow, string Heading, string Detail);
 
 // Prepares one attempt. Every step refuses with a plain reason; only the workflow's own confirmed
@@ -209,20 +212,20 @@ internal sealed record QualificationPrepared(LoaderUpdateWorkflow? Workflow, str
 internal static class QualificationInstaller
 {
     internal static async Task<QualificationPrepared> PrepareAsync(LoaderSessionController controller, string folder,
-        IBenchBoard board, QualificationBoardPin pin, Func<HostOperationStore> openStore, string helperSha256,
+        BoardCheckConsent consent, IBenchBoard board, QualificationBoardPin pin, Func<HostOperationStore> openStore, string helperSha256,
         string pythonSha256, byte[] trustedKey, Func<long> milliseconds, Func<bool> confirmPinThisBoard, CancellationToken cancellation)
     {
         var files = QualificationReleaseFiles.TryRead(folder);
         if (files is null) return new(null, "Release folder not usable",
             "Choose the folder made by the release builder and signed by the owner (release.json, release.sig, raw.bin, padded.bin).");
-        return await PrepareFilesAsync(controller, files, board, pin, openStore, helperSha256, pythonSha256,
+        return await PrepareFilesAsync(controller, files, consent, board, pin, openStore, helperSha256, pythonSha256,
             trustedKey, milliseconds, confirmPinThisBoard, cancellation).ConfigureAwait(true);
     }
 
     // The trusted operation handler receives bytes and an existing board assignment.
     // Its caller owns and validates the protected setup, paths and server identity.
     internal static async Task<QualificationPrepared> PrepareAssignedAsync(LoaderSessionController controller,
-        QualificationReleaseFiles supplied, IBenchBoard board, QualificationBoardPin? pin, Func<HostOperationStore> openStore,
+        QualificationReleaseFiles supplied, BoardCheckConsent consent, IBenchBoard board, QualificationBoardPin? pin, Func<HostOperationStore> openStore,
         string helperSha256, byte[] trustedKey, Func<long> milliseconds, CancellationToken cancellation,
         LoaderDailyAssignment? assignment = null, ProductionAdmissionState? assignedClock = null, string? operatorSid = null)
     {
@@ -248,12 +251,12 @@ internal static class QualificationInstaller
             return new(null, "Recovery review required",
                 "An earlier attempt is unresolved. Contact " + LoaderUpdateWorkflow.SupportAt + " before another install or restore.");
 
-        return await PrepareFilesAsync(controller, files, board, pin, () => store, helperSha256, null,
+        return await PrepareFilesAsync(controller, files, consent, board, pin, () => store, helperSha256, null,
             trustedKey, milliseconds, null, cancellation, assignment, assignedClock).ConfigureAwait(true);
     }
 
     private static async Task<QualificationPrepared> PrepareFilesAsync(LoaderSessionController controller,
-        QualificationReleaseFiles files, IBenchBoard board, QualificationBoardPin? pin, Func<HostOperationStore> openStore,
+        QualificationReleaseFiles files, BoardCheckConsent consent, IBenchBoard board, QualificationBoardPin? pin, Func<HostOperationStore> openStore,
         string helperSha256, string? pythonSha256, byte[] trustedKey, Func<long> milliseconds,
         Func<bool>? confirmPinThisBoard, CancellationToken cancellation,
         LoaderDailyAssignment? assignment = null, ProductionAdmissionState? assignedClock = null)
@@ -270,9 +273,11 @@ internal static class QualificationInstaller
         if (manifest.Text("writerProfileDigest") != HostReleaseAdmission.Digest(QualificationReleaseBuilder.WriterProfile(helperSha256)))
             return No("Release made for an earlier Loader", "Nothing was written. This release was signed for an earlier version of the Firmware Loader's flash helper. Ask " + LoaderUpdateWorkflow.SupportAt + " for the release signed for this Loader.");
 
-        // L9: every board read here is read-only. A board that is not the supported model, or that
-        // stops answering (cable pulled, held by another program, time limit), gets its own plain
-        // message instead of a generic stop. Only the caller's own cancellation passes through.
+        // Even identification resets the board and runs a RAM stub. Gate the entire attempt,
+        // including passive discovery, independently of pinning and permission to write.
+        cancellation.ThrowIfCancellationRequested();
+        if (consent != BoardCheckConsent.Granted)
+            return No("Board check cancelled", "The Loader did not contact the board.");
         IReadOnlyList<string> ports;
         HostSelection selection;
         try
@@ -358,7 +363,7 @@ internal static class QualificationInstaller
         return new(workflow, "Board A ready", "Choose Board A in the list below. Check the MeshTrail release generation against your assignment, tick the confirmation box, then start. Keep the board plugged in through all four steps.");
     }
 
-    // A read-only board command failed or hit its own time limit; the caller did not cancel.
+    // A board check failed or hit its own time limit; the caller did not cancel.
     private static bool BoardStopped(Exception ex, CancellationToken cancellation) =>
         ex is IOException or InvalidOperationException or TimeoutException ||
         ex is OperationCanceledException && !cancellation.IsCancellationRequested;
@@ -367,5 +372,5 @@ internal static class QualificationInstaller
         "Nothing was written. The connected device is not a supported Heltec V4 board. Connect only your assigned MeshTrail board, then choose the signed release again.");
 
     private static QualificationPrepared BoardDidNotRespond() => new(null, "Board did not respond",
-        "Nothing was written. Check that the assigned board is plugged in with a data-capable USB cable and that no other program is using it, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + ".");
+        "Nothing was written. The check may have interrupted the running firmware. Check that the assigned board is plugged in with a data-capable USB cable and that no other program is using it, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + ".");
 }

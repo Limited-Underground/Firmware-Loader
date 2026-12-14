@@ -8,12 +8,13 @@
 # the whole chip and never changes flash mode, frequency or size.
 #
 #   list                                         passive: USB serial ports (no device I/O)
-#   identify --port P                            no write: chip, MAC, flash size
-#   digests  --port P --mac M --spans O:L[,...]  no write: chip MD5 of each span
+#   identify --port P                            inspect chip, MAC, flash size, then restart
+#   digests  --port P --mac M --spans O:L[,...] [--restart]  chip MD5 of each span
 #   write    --port P --mac M --offset O --file F  write one image, esptool MD5 check
 #   boot     --port P --mac M --seconds S        hard reset, then watch the start-up log
 #
-# Connecting restarts the board into its ROM download mode; identify and digests write nothing.
+# The Loader asks before inspection. Connecting interrupts the app and runs a RAM stub.
+# Only preparatory reads request a restart. Update digests must not boot an unverified image.
 # I-285: digests, write and boot take the MAC approved at selection (--mac) and check it on
 # this same connection before anything else; a different board gets nothing and the reply is
 # {"ok": false, "board_changed": true}. Their replies carry the MAC that answered.
@@ -66,7 +67,8 @@ def approved_mac(text):
     return text
 
 
-def connect(port, expected_mac=None):
+@contextlib.contextmanager
+def connect(port, expected_mac=None, *, restart=False):
     import esptool
     from esptool import cmds
     if esptool.__version__ != REQUIRED_ESPTOOL:
@@ -78,17 +80,21 @@ def connect(port, expected_mac=None):
         # I-285: bind this connection to the approved board before the stub, any read or any write.
         if expected_mac is not None and mac_of(esp) != expected_mac:
             raise BoardChanged()
-        esp = esp.run_stub()
-        cmds.attach_flash(esp)
-        size = cmds.detect_flash_size(esp)
-        if size != REQUIRED_FLASH:
-            raise RuntimeError("flash size " + str(size))
-        esp.flash_set_parameters(cmds.flash_size_bytes(size))
-        return esp
-    except BaseException:
-        # Any failure here (including a failed MAC read) releases the port; nothing was sent.
+        # Never reset a mismatched board on exit. Once the chip and any supplied MAC
+        # match, leave download mode on this same connection even if a probe fails.
+        try:
+            esp = esp.run_stub()
+            cmds.attach_flash(esp)
+            size = cmds.detect_flash_size(esp)
+            if size != REQUIRED_FLASH:
+                raise RuntimeError("flash size " + str(size))
+            esp.flash_set_parameters(cmds.flash_size_bytes(size))
+            yield esp
+        finally:
+            if restart:
+                cmds.reset_chip(esp, "hard-reset")
+    finally:
         esp._port.close()
-        raise
 
 
 def port_mac(port):
@@ -118,11 +124,8 @@ def cmd_list(_args):
 
 
 def cmd_identify(args):
-    esp = connect(args.port)
-    try:
+    with connect(args.port, restart=True) as esp:
         return {"ok": True, "chip": esp.CHIP_NAME, "mac": mac_of(esp), "flash": REQUIRED_FLASH}
-    finally:
-        esp._port.close()
 
 
 def parse_spans(text):
@@ -141,12 +144,9 @@ def parse_spans(text):
 def cmd_digests(args):
     spans = parse_spans(args.spans)
     mac = approved_mac(args.mac)
-    esp = connect(args.port, mac)
-    try:
+    with connect(args.port, mac, restart=args.restart) as esp:
         out = [{"offset": o, "length": n, "md5": esp.flash_md5sum(o, n).upper()} for o, n in spans]
         return {"ok": True, "spans": out, "mac": mac_of(esp)}
-    finally:
-        esp._port.close()
 
 
 def cmd_write(args):
@@ -159,15 +159,12 @@ def cmd_write(args):
     if offset % SECTOR or not image or len(image) % SECTOR:
         raise ValueError("image must be sector aligned and a whole number of sectors")
     expected = hashlib.md5(image).hexdigest().upper()
-    esp = connect(args.port, mac)
-    try:
+    with connect(args.port, mac) as esp:
         # write_flash erases only the sectors it writes and checks the chip's MD5 after writing;
         # it raises on a mismatch. Flash parameters are kept as they are.
         cmds.write_flash(esp, [(offset, image)], flash_freq="keep", flash_mode="keep", flash_size="keep")
         actual = esp.flash_md5sum(offset, len(image)).upper()
         return {"ok": actual == expected, "offset": offset, "length": len(image), "md5": actual, "mac": mac_of(esp)}
-    finally:
-        esp._port.close()
 
 
 def cmd_boot(args):
@@ -177,12 +174,9 @@ def cmd_boot(args):
     if not 1 <= seconds <= 120:
         raise ValueError("seconds")
     mac = approved_mac(args.mac)
-    esp = connect(args.port, mac)
-    try:
+    with connect(args.port, mac) as esp:
         answered = mac_of(esp)
         cmds.reset_chip(esp, "hard-reset")
-    finally:
-        esp._port.close()
     deadline = time.monotonic() + seconds
     loaded = healthy = False
     bound = True
@@ -224,6 +218,7 @@ def main(argv):
             p.add_argument("--mac", required=True)
         if name == "digests":
             p.add_argument("--spans", required=True)
+            p.add_argument("--restart", action="store_true")
         if name == "write":
             p.add_argument("--offset", required=True)
             p.add_argument("--file", required=True)

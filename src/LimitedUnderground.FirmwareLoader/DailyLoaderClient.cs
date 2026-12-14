@@ -107,12 +107,14 @@ internal sealed class DailyLoaderClient(NamedPipeClientStream pipe) : IAsyncDisp
         }
     }
 
-    internal async Task<QualificationOperationStatus> PrepareAsync(QualificationReleaseFiles supplied, CancellationToken cancellation)
+    internal async Task<QualificationOperationStatus> CheckBoardAsync(
+        QualificationReleaseFiles supplied, BoardCheckConsent consent, CancellationToken cancellation)
     {
+        if (consent != BoardCheckConsent.Granted) throw new InvalidOperationException("board-check-declined");
         var files = supplied.Snapshot() ?? throw new InvalidDataException("worker-release");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromMinutes(11));
-        await DailyLoaderProtocol.WriteRequestAsync(pipe, DailyLoaderRequest.Prepare, deadline.Token).ConfigureAwait(true);
+        await DailyLoaderProtocol.WriteRequestAsync(pipe, DailyLoaderRequest.CheckBoard, deadline.Token).ConfigureAwait(true);
         await DailyLoaderProtocol.WriteReleaseAsync(pipe, files, deadline.Token).ConfigureAwait(true);
         return await DailyLoaderProtocol.ReadStatusAsync(pipe, deadline.Token).ConfigureAwait(true);
     }

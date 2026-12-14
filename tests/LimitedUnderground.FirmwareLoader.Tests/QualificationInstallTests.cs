@@ -12,6 +12,7 @@ internal static class QualificationInstallTests
 
     internal static IReadOnlyList<(string Name, Action Run)> All { get; } = new (string, Action)[]
     {
+        ("Qualification inspection needs fresh consent before any helper call in either flow", InspectionNeedsConsent),
         ("L7 install: signed release on board A writes, verifies and boots", InstallsOnBoardA),
         ("L8 install: a restore release (generation 3) installs on a board at generation 2", RestoreFromGeneration2),
         ("L7 install: a different board is refused before any write", RefusesOtherBoard),
@@ -82,8 +83,9 @@ internal static class QualificationInstallTests
             File.WriteAllBytes(Path.Combine(Folder, "padded.bin"), release.PaddedImage);
         }
 
-        internal QualificationPrepared Prepare(bool acceptPin = true, byte[]? key = null) => Wait(QualificationInstaller.PrepareAsync(
-            Controller, Folder, Board, Pin, () => Store ??= HostOperationStore.CreateIsolatedTestStore(StoreRoot),
+        internal QualificationPrepared Prepare(bool acceptPin = true, byte[]? key = null,
+            BoardCheckConsent consent = BoardCheckConsent.Granted) => Wait(QualificationInstaller.PrepareAsync(
+            Controller, Folder, consent, Board, Pin, () => Store ??= HostOperationStore.CreateIsolatedTestStore(StoreRoot),
             BenchFlash.HelperSha256, new string('A', 64), key ?? Key.ExportSubjectPublicKeyInfo(), () => Now++, () => acceptPin, CancellationToken.None));
 
         internal QualificationOperationSession AssignedSession(Func<HostOperationStore>? openStore = null) =>
@@ -113,6 +115,30 @@ internal static class QualificationInstallTests
 
     private static byte[] Bytes(int length, int seed) { var b = new byte[length]; new Random(seed).NextBytes(b); return b; }
 
+    private static void InspectionNeedsConsent()
+    {
+        using var bench = new Bench();
+        var stopped = bench.Prepare(consent: BoardCheckConsent.Declined);
+        Require(stopped.Workflow is null && stopped.Heading == "Board check cancelled" &&
+            bench.Helper.Commands.Count == 0 && !bench.Pin.IsPinned, "declining cannot even discover or pin a board");
+
+        Require(bench.Pin.TryPin(EsptoolHostUpdateAdapterTests.FakeHelper.ApprovedMac, new string('A', 64)), "test pin");
+        var files = QualificationReleaseFiles.TryRead(bench.Folder)!;
+        using var session = bench.AssignedSession();
+        var refused = Wait(session.PrepareAsync(files, BoardCheckConsent.Declined, CancellationToken.None));
+        Require(refused.Heading == "Board check cancelled" && !session.SelectBoard() &&
+            Wait(session.ConfirmAndRunAsync()) is null && bench.Helper.Commands.Count == 0, "worker needs consent too");
+
+        var ready = Wait(session.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None));
+        Require(ready.CanChooseBoard && !ready.CanConfirm && Wait(session.ConfirmAndRunAsync()) is null &&
+            bench.Helper.Commands.SequenceEqual(new[] { "list", "identify", "digests", "digests" }) &&
+            bench.NothingWritten, "consent permits just the inspection");
+        session.Dispose();
+        int calls = bench.Helper.Commands.Count;
+        Require(bench.Prepare(consent: BoardCheckConsent.Declined).Workflow is null &&
+            bench.Helper.Commands.Count == calls, "pin and previous consent cannot authorize a new attempt");
+    }
+
     private static void InstallsOnBoardA()
     {
         using var bench = new Bench();
@@ -130,6 +156,8 @@ internal static class QualificationInstallTests
         Require(bench.Helper.Flash.AsSpan(0, (int)BenchFlash.AppOffset).SequenceEqual(bench.Before.AsSpan(0, (int)BenchFlash.AppOffset)) &&
                 bench.Helper.Flash.AsSpan((int)BenchFlash.AppOffset + padded.Length).SequenceEqual(bench.Before.AsSpan((int)BenchFlash.AppOffset + padded.Length)),
                 "every other byte unchanged");
+        Require(bench.Helper.Calls.Where(call => call[0] == "digests").Select(call => call.Contains("--restart"))
+            .SequenceEqual(new[] { true, true, false, false }), "only inspection digests restart the existing firmware");
         Require(bench.Helper.Commands.Count(c => c == "write") == 1 && bench.Helper.Commands.Count(c => c == "boot") == 1, "one write, one boot");
         Require(bench.Store is not null && !bench.Store.HasUnresolvedOperation, "journal resolved");
     }
@@ -288,31 +316,31 @@ internal static class QualificationInstallTests
         int commands = bench.Helper.Commands.Count;
         using (var wrongUser = Connect(valid, "S-1-5-21-100-200-300-1002"))
         {
-            var refused = Wait(wrongUser.PrepareAsync(files, CancellationToken.None));
+            var refused = Wait(wrongUser.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None));
             Require(refused.Heading == "Windows account not approved" &&
                 bench.Helper.Commands.Count == commands && bench.Store is null, "wrong caller refused before store and board");
             RequireSupportEmail(refused.Detail, "wrong account refusal");
         }
 
         using (var wrongBoard = Connect(ReadAssignment((anotherBoard, installDigest, restoreDigest))))
-            Require(Wait(wrongBoard.PrepareAsync(files, CancellationToken.None)).Heading == "Board not approved",
+            Require(Wait(wrongBoard.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None)).Heading == "Board not approved",
                 "board outside approved list");
 
         using (var wrongRelease = Connect(ReadAssignment(
             (approvedBoard, new string('A', 64), new string('B', 64)), (anotherBoard, installDigest, restoreDigest))))
-            Require(Wait(wrongRelease.PrepareAsync(files, CancellationToken.None)).Heading == "Release not approved for this board",
+            Require(Wait(wrongRelease.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None)).Heading == "Release not approved for this board",
                 "another approved board's exact release cannot be reused");
 
         Require(bench.NothingWritten && !bench.Pin.IsPinned, "no first-caller enrollment or write");
         using (var daily = Connect(valid))
         {
-            var ready = Wait(daily.PrepareAsync(files, CancellationToken.None));
+            var ready = Wait(daily.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None));
             Require(ready.CanChooseBoard && ready.BoardLabel?.StartsWith("Assigned board", StringComparison.Ordinal) == true &&
                 daily.SelectBoard() && Wait(daily.ConfirmAndRunAsync())?.Heading == "Update verified",
                 "named operator completes exact assigned update");
         }
         using (var daily = Connect(valid))
-            Require(Wait(daily.PrepareAsync(restore, CancellationToken.None)).CanChooseBoard && daily.SelectBoard() &&
+            Require(Wait(daily.PrepareAsync(restore, BoardCheckConsent.Granted, CancellationToken.None)).CanChooseBoard && daily.SelectBoard() &&
                 Wait(daily.ConfirmAndRunAsync())?.Heading == "Update verified" &&
                 bench.Helper.Flash.AsSpan((int)BenchFlash.AppOffset, bench.Current.Length).SequenceEqual(bench.Current),
                 "day-two restore uses its separate pinned release");
@@ -328,7 +356,7 @@ internal static class QualificationInstallTests
         var initial = QualificationReleaseFiles.TryRead(bench.Folder)!;
         using var first = bench.AssignedSession();
         using var second = bench.AssignedSession();
-        var result = Wait(first.PrepareAsync(initial, CancellationToken.None));
+        var result = Wait(first.PrepareAsync(initial, BoardCheckConsent.Granted, CancellationToken.None));
         Require(result.CanChooseBoard && !result.CanConfirm && bench.NothingWritten, "prepare consumes no confirmation");
         Require(!second.SelectBoard() && Wait(second.ConfirmAndRunAsync()) is null, "second connection cannot use the first preparation");
         Require(Wait(first.ConfirmAndRunAsync()) is null && first.SelectBoard(), "confirmation needs explicit board selection");
@@ -341,7 +369,7 @@ internal static class QualificationInstallTests
             "verified install wrote exactly the original candidate");
 
         var restore = bench.SignedFiles(bench.Current, bench.Candidate, 3, 2);
-        Require(Wait(second.PrepareAsync(restore, CancellationToken.None)).CanChooseBoard && second.SelectBoard(),
+        Require(Wait(second.PrepareAsync(restore, BoardCheckConsent.Granted, CancellationToken.None)).CanChooseBoard && second.SelectBoard(),
             "another connection prepares its own signed restore");
         Require(Wait(second.ConfirmAndRunAsync())?.Heading == "Update verified", "restore verifies separately");
         Require(bench.Helper.Flash.AsSpan((int)BenchFlash.AppOffset, bench.Current.Length).SequenceEqual(bench.Current) &&
@@ -353,7 +381,7 @@ internal static class QualificationInstallTests
         using var bench = new Bench();
         var files = QualificationReleaseFiles.TryRead(bench.Folder)!;
         using var missing = bench.AssignedSession();
-        var setupRequired = Wait(missing.PrepareAsync(files, CancellationToken.None));
+        var setupRequired = Wait(missing.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None));
         Require(setupRequired.Heading == "Assigned board setup required" &&
             !bench.Pin.IsPinned && !bench.Helper.Commands.Contains("identify"), "ordinary connection cannot set board A");
         RequireSupportEmail(setupRequired.Detail, "assigned setup refusal");
@@ -363,14 +391,14 @@ internal static class QualificationInstallTests
         Require(mac is not null && bench.Pin.TryPin(mac, new string('A', 64)), "assigned fixture board");
         int previousCommands = bench.Helper.Commands.Count;
         using var denied = bench.AssignedSession(() => throw new UnauthorizedAccessException("private denied path"));
-        var blocked = Wait(denied.PrepareAsync(files, CancellationToken.None));
+        var blocked = Wait(denied.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None));
         Require(blocked.Heading == "Recovery storage unavailable" && !blocked.CanChooseBoard &&
             !blocked.Detail.Contains("private", StringComparison.Ordinal) && bench.Helper.Commands.Count == previousCommands,
             "untrusted storage refusal precedes board operations and hides diagnostics");
 
         using var replaced = bench.AssignedSession();
         files.Padded[0] ^= 1;
-        var wrongRelease = Wait(replaced.PrepareAsync(files, CancellationToken.None));
+        var wrongRelease = Wait(replaced.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None));
         Require(wrongRelease.Heading == "Release not admitted" && !wrongRelease.CanChooseBoard &&
             !replaced.SelectBoard() && Wait(replaced.ConfirmAndRunAsync()) is null && bench.NothingWritten,
             "substituted release cannot select, confirm or write");
@@ -382,7 +410,7 @@ internal static class QualificationInstallTests
         }
         int beforeRecoveryRefusal = bench.Helper.Commands.Count;
         using var unresolved = bench.AssignedSession();
-        Require(Wait(unresolved.PrepareAsync(QualificationReleaseFiles.TryRead(bench.Folder)!, CancellationToken.None)).Heading ==
+        Require(Wait(unresolved.PrepareAsync(QualificationReleaseFiles.TryRead(bench.Folder)!, BoardCheckConsent.Granted, CancellationToken.None)).Heading ==
             "Recovery review required" && store.HasUnresolvedOperation &&
             bench.Helper.Commands.Count == beforeRecoveryRefusal, "ordinary approval cannot clear uncertainty or reach the board");
     }
@@ -395,7 +423,7 @@ internal static class QualificationInstallTests
         Require(mac is not null && bench.Pin.TryPin(mac, new string('A', 64)), "assigned fixture board");
         using var session = bench.AssignedSession();
         var release = QualificationReleaseFiles.TryRead(bench.Folder)!;
-        Require(Wait(session.PrepareAsync(release, CancellationToken.None)).CanChooseBoard && session.SelectBoard(),
+        Require(Wait(session.PrepareAsync(release, BoardCheckConsent.Granted, CancellationToken.None)).CanChooseBoard && session.SelectBoard(),
             "signed attempt prepared");
         bench.Helper.Healthy = false;
         var outcome = Wait(session.ConfirmAndRunAsync());
@@ -413,7 +441,7 @@ internal static class QualificationInstallTests
 
     private static void SwappedBoardStopsInstall()
     {
-        // Before admission: the two read-only checksum reads (digests #1 and #2).
+        // Before admission: the two inspection checksum reads (digests #1 and #2).
         foreach (int occurrence in new[] { 1, 2 })
         {
             using var bench = new Bench();
@@ -497,12 +525,12 @@ internal static class QualificationInstallTests
             bool passedThrough = false;
             try
             {
-                _ = Wait(QualificationInstaller.PrepareAsync(bench.Controller, bench.Folder, bench.Board, bench.Pin,
+                _ = Wait(QualificationInstaller.PrepareAsync(bench.Controller, bench.Folder, BoardCheckConsent.Granted, bench.Board, bench.Pin,
                     () => bench.Store ??= HostOperationStore.CreateIsolatedTestStore(bench.StoreRoot), BenchFlash.HelperSha256,
                     new string('A', 64), bench.Key.ExportSubjectPublicKeyInfo(), () => bench.Now++, () => true, cancelled.Token));
             }
             catch (OperationCanceledException) { passedThrough = true; }
-            Require(passedThrough && bench.NothingWritten, "the caller's own cancellation is not reported as a board problem");
+            Require(passedThrough && bench.NothingWritten && bench.Helper.Commands.Count == 0, "the caller's own cancellation is not reported as a board problem");
         }
     }
 
@@ -537,7 +565,7 @@ internal static class QualificationInstallTests
             Wait(bench.Board.FindBoardsAsync(CancellationToken.None)).Single(), CancellationToken.None)))!;
         Require(bench.Pin.TryPin(mac, new string('A', 64)), "assigned fixture board");
         using var session = bench.AssignedSession();
-        var ready = Wait(session.PrepareAsync(QualificationReleaseFiles.TryRead(bench.Folder)!, CancellationToken.None));
+        var ready = Wait(session.PrepareAsync(QualificationReleaseFiles.TryRead(bench.Folder)!, BoardCheckConsent.Granted, CancellationToken.None));
         Require(ready.CanChooseBoard && ready.SupportFile.Length > 0 && session.SelectBoard(), "prepared status has a support file");
         bench.Helper.Healthy = false;
         var outcome = Wait(session.ConfirmAndRunAsync())!;

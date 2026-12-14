@@ -34,6 +34,8 @@ class Board:
         self.serials = list(serials) if serials is not None else [mac]
         self.mac_error = False
         self.write_error = None
+        self.digest_error = False
+        self.reset_error = False
 
 
 BOARD = Board()
@@ -65,6 +67,8 @@ class FakeEsp:
 
     def flash_md5sum(self, offset, length):
         BOARD.log.append("md5")
+        if BOARD.digest_error:
+            raise OSError("digest failed")
         return hashlib.md5(bytes(length)).hexdigest()  # the fake flash is erased (zeros)
 
 
@@ -82,7 +86,14 @@ def install_fakes():
         BOARD.log.append("write_flash")
 
     cmds.write_flash = write_flash
-    cmds.reset_chip = lambda esp, mode: BOARD.log.append("reset")
+
+    def reset_chip(esp, mode):
+        assert mode == "hard-reset"
+        BOARD.log.append("reset")
+        if BOARD.reset_error:
+            raise OSError("reset failed")
+
+    cmds.reset_chip = reset_chip
     esptool.cmds = cmds
     serial = types.ModuleType("serial")
 
@@ -230,6 +241,32 @@ def main():
         BOARD.reset_to(OTHER)
         code, reply = run(helper, ["identify", "--port", "COMX"])
         assert code == 0 and reply["mac"] == OTHER, reply
+        assert BOARD.log[-2:] == ["reset", "close"], BOARD.log
+        passed += 1
+
+        # Only inspection digests may restart the app. A read failure still cleans up,
+        # a reset failure stops the attempt, and a swapped board gets no cleanup command.
+        digest = steps["digests"] + ["--mac", APPROVED]
+        BOARD.reset_to(APPROVED)
+        code, reply = run(helper, digest)
+        assert code == 0 and "reset" not in BOARD.log, BOARD.log
+        passed += 1
+        for failure in (None, "digest", "reset"):
+            BOARD.reset_to(APPROVED)
+            BOARD.digest_error = failure == "digest"
+            BOARD.reset_error = failure == "reset"
+            code, reply = run(helper, digest + ["--restart"])
+            assert code == (0 if failure is None else 1) and reply["ok"] == (failure is None), reply
+            assert BOARD.log[-2:] == ["reset", "close"] and BOARD.log.count("reset") == 1, BOARD.log
+            passed += 1
+        BOARD.reset_to(OTHER)
+        code, reply = run(helper, digest + ["--restart"])
+        assert code == 1 and reply["board_changed"] and BOARD.log == ["connect", "read_mac", "close"], BOARD.log
+        passed += 1
+        BOARD.reset_to(APPROVED)
+        BOARD.mac_error = True
+        code, reply = run(helper, ["identify", "--port", "COMX"])
+        assert code == 1 and not reply["ok"] and BOARD.log[-2:] == ["reset", "close"], BOARD.log
         passed += 1
     finally:
         image.unlink()

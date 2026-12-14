@@ -18,11 +18,11 @@ Qualification is limited to the boards and signed releases approved for this PC.
 
 1. Connect only your assigned MeshTrail board with a data-capable USB cable. Close other applications that might use the board. Keep the matching install and restore folders supplied by the coordinator.
 2. Choose **Limited Underground MeshTrail**, then **Install signed qualification release**. Choose the package's **firmware/install** folder. Keep release.json, release.sig, raw.bin and padded.bin together.
-3. Wait while the Loader checks the release and board against this PC's approved assignment.
+3. At **Restart and check the board**, choose **No** to leave the board untouched. Choose **Yes** only if it is safe to interrupt the running firmware. The Loader resets the board into download mode, runs a temporary program in RAM and requests a normal restart after each check. Keep the cable connected. The board may restart several times.
 4. At **Choose the board**, verify this is the board your coordinator assigned and select **OK**.
 5. Compare the MeshTrail release generation with your assignment. At **Confirm firmware update**, confirm once for this board and signed release.
 
-Until you confirm, the Loader only reads the board. Choosing **Cancel** or **No** at either question shows **Cancelled — nothing was written**; choose **Install signed qualification release** again when ready. Under every message the Loader shows a bold line saying what to do now.
+The board check does not approve a firmware write. If you cancel board selection or decline the update, the Loader shows **Cancelled — nothing was written**. Choose **Install signed qualification release** to start a fresh attempt. Under every message the Loader shows a bold line saying what to do now.
 
 ## Wait for the result
 

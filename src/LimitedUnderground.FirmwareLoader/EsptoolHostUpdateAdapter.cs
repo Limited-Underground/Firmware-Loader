@@ -64,7 +64,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
             .Select(p => p.GetProperty("port").GetString() ?? "").Where(p => p.Length > 0).ToArray();
     }
 
-    // Runs only when the user picks one board. Read-only: chip, MAC and flash size.
+    // After inspection consent, identify the chip, MAC and flash size and request a normal restart.
     public async Task<HostSelection> SelectAsync(string port, CancellationToken cancellation)
     {
         lock (gate) selection = null;
@@ -163,12 +163,12 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         return new HostBootResult(healthy ? digest : "", healthy, protectedOk);
     }
 
-    // Read-only: the chip's MD5 of one region, for the board-state check before admission.
+    // Restart the existing app after inspection, including on the way to a refusal.
     public async Task<string?> ChipMd5Async(HostSelection selection, uint offset, uint length, CancellationToken cancellation)
     {
         var board = Expect(selection);
         if (length == 0 || (ulong)offset + length > FlashSize) return null;
-        return (await Digests(board, new[] { (offset, length) }, cancellation).ConfigureAwait(false))[0];
+        return (await Digests(board, new[] { (offset, length) }, cancellation, restart: true).ConfigureAwait(false))[0];
     }
 
     public string? MacOf(HostSelection selection)
@@ -186,10 +186,13 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         }
     }
 
-    private async Task<string[]> Digests(EsptoolBoardIdentity board, (uint Offset, uint Length)[] layout, CancellationToken cancellation)
+    private async Task<string[]> Digests(EsptoolBoardIdentity board, (uint Offset, uint Length)[] layout,
+        CancellationToken cancellation, bool restart = false)
     {
         string list = string.Join(",", layout.Select(s => "0x" + s.Offset.ToString("X") + ":0x" + s.Length.ToString("X")));
-        var result = await RunBound(board, new[] { "digests", "--port", board.Port, "--mac", board.Mac, "--spans", list }, limits.Digests, cancellation).ConfigureAwait(false);
+        string[] arguments = ["digests", "--port", board.Port, "--mac", board.Mac, "--spans", list];
+        if (restart) arguments = [.. arguments, "--restart"];
+        var result = await RunBound(board, arguments, limits.Digests, cancellation).ConfigureAwait(false);
         var items = result.GetProperty("spans").EnumerateArray().ToArray();
         if (items.Length != layout.Length) throw new InvalidDataException("digest count");
         var digests = new string[layout.Length];
@@ -244,7 +247,7 @@ internal static class BenchFlash
 {
     // SHA-256 of tools/flash-helper/lu_flash_helper.py, the copy shipped next to the Loader.
     // A test checks it equals the committed file; the runner refuses any other helper.
-    internal const string HelperSha256 = "23DB75A8F3194D64E5BF46CC2FF54650759FF680A1CF4211CFC3DEE348BC86A9";
+    internal const string HelperSha256 = "3105152A7EA03D23AFADE17C0858FBC7016FF05BCDFBB5971C8DD05323F24953";
     internal static IBenchBoard CreateBoard(IFlashHelperRunner runner, string? protectedImageDirectory = null) =>
         new EsptoolHostUpdateAdapter(runner, EsptoolAdapterLimits.Bench, protectedImageDirectory);
 

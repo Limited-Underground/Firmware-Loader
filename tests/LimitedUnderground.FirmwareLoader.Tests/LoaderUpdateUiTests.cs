@@ -304,7 +304,8 @@ internal static class LoaderUpdateUiTests
         // steps and the write rule, not the administrator-only board A path.
         var status = ((TextBlock)window.FindName("SelectedProductStatus")).Text;
         Require(status.Contains("Connect only your assigned MeshTrail board", StringComparison.Ordinal) &&
-            status.Contains("nothing is written until you confirm", StringComparison.Ordinal) &&
+            status.Contains("asks before restarting the board", StringComparison.Ordinal) &&
+            status.Contains("again before installing firmware", StringComparison.Ordinal) &&
             !status.Contains("Administrator", StringComparison.OrdinalIgnoreCase), "tester steps are visible before preparation: " + status);
         Require(((Button)window.FindName("DailySupportButton")).Visibility == Visibility.Collapsed &&
             ((TextBlock)window.FindName("InstallNextStep")).Visibility == Visibility.Collapsed, "no stale support file or next step before an attempt");

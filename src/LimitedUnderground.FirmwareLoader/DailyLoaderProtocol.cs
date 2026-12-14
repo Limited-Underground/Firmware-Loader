@@ -10,7 +10,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace LimitedUnderground.FirmwareLoader;
 
-internal enum DailyLoaderRequest : byte { Connect = 1, Prepare, Select, Confirm }
+// Value 2 was sent by older clients on folder selection, before any inspection prompt.
+// Never interpret it as permission to reset a board.
+internal enum DailyLoaderRequest : byte { Connect = 1, Select = 3, Confirm = 4, CheckBoard = 5 }
 
 internal static class DailyLoaderProtocol
 {
@@ -21,7 +23,9 @@ internal static class DailyLoaderProtocol
     {
         byte[] command = new byte[1];
         await stream.ReadExactlyAsync(command, cancellation).ConfigureAwait(true);
-        return (DailyLoaderRequest)command[0];
+        var request = (DailyLoaderRequest)command[0];
+        if (!Enum.IsDefined(request)) throw new InvalidDataException("worker-request");
+        return request;
     }
 
     internal static ValueTask WriteRequestAsync(Stream stream, DailyLoaderRequest request, CancellationToken cancellation) =>

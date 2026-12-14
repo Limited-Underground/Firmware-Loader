@@ -110,8 +110,8 @@ public partial class MainWindow : Window
         InspectionHeading.Focus();
     }
 
-    private const string PreviewFooter = "Nothing is written to a board until you confirm one install of a signed, approved release.";
-    private const string QualificationFooter = "QUALIFICATION INSTALL — board A only. This session can write firmware to the connected board after one confirmation.";
+    private const string PreviewFooter = "Checking the board restarts it. Installing firmware requires a separate confirmation.";
+    private const string QualificationFooter = "QUALIFICATION INSTALL — board A only. Confirm the board and release before starting the write.";
 
     private void ClearInspection()
     {
@@ -157,10 +157,24 @@ public partial class MainWindow : Window
         SelectedProductName.Text = snapshot.Product.DisplayName;
         SelectedProductDescription.Text = snapshot.Product.Description;
         SelectedProductStatus.Text = snapshot.OfflineBundleInspectionAvailable
-            ? "Connect only your assigned MeshTrail board, then choose Install signed qualification release. The Loader checks the release and the board first; nothing is written until you confirm."
+            ? "Connect only your assigned MeshTrail board, then choose Install signed qualification release. The Loader asks before restarting the board to check it and again before installing firmware."
             : snapshot.Status;
         ContinueButton.IsEnabled = snapshot.OfflineBundleInspectionAvailable;
         InstallReleaseButton.IsEnabled = snapshot.OfflineBundleInspectionAvailable;
+    }
+
+    private BoardCheckConsent ConfirmBoardCheck()
+    {
+        const string message = "Connect only your assigned MeshTrail board. Checking it interrupts the running firmware. " +
+            "The Loader will reset the board into download mode and run a temporary program in RAM to read its identity and checksums. " +
+            "It will request a normal restart after each check.\n\n" +
+            "This does not install firmware. You will be asked separately before a write.\n\nRestart and check the board now?";
+        if (MessageBox.Show(this, message, "Restart and check the board", MessageBoxButton.YesNo,
+            MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            return BoardCheckConsent.Granted;
+
+        ShowInstallMessage("Board check cancelled", "The Loader did not contact the board.");
+        return BoardCheckConsent.Declined;
     }
 
     // L7 step 5 (D-063, D-065): the one qualification install path. It runs only with administrator
@@ -191,14 +205,16 @@ public partial class MainWindow : Window
         var dialog = new OpenFolderDialog { Title = "Choose the signed release folder", Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
 
+        var consent = ConfirmBoardCheck();
+        if (consent != BoardCheckConsent.Granted) return;
         var pin = new QualificationBoardPin(QualificationBoardPin.RootPath);
         var install = runtime.CreateHelperInstall(helper);
         var board = BenchFlash.CreateBoard(new ProcessFlashHelperRunner(install));
         InstallReleaseButton.IsEnabled = false;
-        ShowInstallMessage("Step 1 of 4: checking the release and the board", "Reading the connected board without changing it. This takes about a minute. Keep the board plugged in.");
+        ShowInstallMessage("Step 1 of 4: checking the release and the board", "The board may restart several times during the check. This takes about a minute. Keep the board plugged in.");
         try
         {
-            var prepared = await QualificationInstaller.PrepareAsync(session, dialog.FolderName, board, pin,
+            var prepared = await QualificationInstaller.PrepareAsync(session, dialog.FolderName, consent, board, pin,
                 MachineRecoveryStorePolicy.Open, BenchFlash.HelperSha256, install.PythonSha256, ReleaseTrustAnchor.PublicKeySpki(),
                 () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 () => MessageBox.Show(this, "No board A is set on this PC yet. Set the connected board as board A? Only board A can install the qualification release, and this cannot be changed from the Loader later.",
@@ -224,7 +240,7 @@ public partial class MainWindow : Window
 
     // L9 tester flow (D-132 assigned board, standard Windows account). The scheduled worker owns the
     // board; this window shows each step's message and "what to do now" line, and offers a support
-    // file whenever the attempt ends. Nothing is written before the tester's two explicit answers.
+    // file whenever the attempt ends. Inspection and installation have separate confirmations.
     private async Task RunDailyQualificationAsync()
     {
         // Setup is checked before the folder dialog so an unprepared PC says so at once.
@@ -244,12 +260,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        var consent = ConfirmBoardCheck();
+        if (consent != BoardCheckConsent.Granted) return;
         using var lifetime = new CancellationTokenSource();
         dailyCancellation = lifetime;
         var cancellation = lifetime.Token;
         InstallReleaseButton.IsEnabled = ContinueButton.IsEnabled = BackButton.IsEnabled = false;
         SafetyFooter.Text = "QUALIFICATION INSTALL — approved MeshTrail boards only. A write requires your confirmation.";
-        ShowInstallMessage("Checking the release and board", "Connect only the assigned board and keep it plugged in. The first check after the PC starts can take a few minutes.");
+        ShowInstallMessage("Checking the release and board", "Keep the board plugged in while it restarts during the check. The first check after the PC starts can take a few minutes.");
         bool confirmationSent = false;
         QualificationOperationStatus? last = null;
         try
@@ -262,7 +280,7 @@ public partial class MainWindow : Window
                     $"Nothing was written. Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: {connection.Reference}.", false);
                 return;
             }
-            var ready = last = await worker.PrepareAsync(files, cancellation);
+            var ready = last = await worker.CheckBoardAsync(files, consent, cancellation);
             if (!ready.CanChooseBoard || ready.BoardLabel is null)
             {
                 ShowDailyStatus(ready, false);
@@ -350,7 +368,7 @@ public partial class MainWindow : Window
 
     private void ShowDailyCancelled()
     {
-        ShowInstallMessage("Cancelled — nothing was written", "You stopped before the update started. Nothing was written to the board. Checking it restarts it in its update mode, so if it does not start normally, unplug it and plug it back in.");
+        ShowInstallMessage("Cancelled — nothing was written", "The check requested a restart of the existing firmware. You stopped before installation. If the board has not restarted normally, contact " + LoaderUpdateWorkflow.SupportAt + ".");
         ShowNextStep("To try again, choose Install signed qualification release.");
         dailySupport = null;
         DailySupportButton.Visibility = Visibility.Collapsed;
