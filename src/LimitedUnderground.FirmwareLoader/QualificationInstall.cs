@@ -198,7 +198,8 @@ internal interface IBenchBoard : IHostUpdateAdapter
 {
     Task<IReadOnlyList<string>> FindBoardsAsync(CancellationToken cancellation);
     Task<HostSelection> SelectAsync(string port, CancellationToken cancellation);
-    Task<string?> ChipMd5Async(HostSelection selection, uint offset, uint length, CancellationToken cancellation);
+    Task<(string? Boot, string? App)> ReadChecksumsAsync(HostSelection selection,
+        (uint Offset, uint Length) boot, (uint Offset, uint Length) app, CancellationToken cancellation);
     string? MacOf(HostSelection selection);
 }
 
@@ -290,7 +291,7 @@ internal static class QualificationInstaller
             selection = await board.SelectAsync(ports[0], cancellation).ConfigureAwait(true);
         }
         catch (UnsupportedBoardException) { return BoardNotSupported(); }
-        catch (Exception ex) when (BoardStopped(ex, cancellation)) { return BoardDidNotRespond(); }
+        catch (Exception ex) when (BoardStopped(ex, cancellation)) { return BoardProblem(ex); }
 
         var mac = board.MacOf(selection);
         if (assignment is not null)
@@ -314,14 +315,10 @@ internal static class QualificationInstaller
         string? bootMd5, appMd5;
         try
         {
-            bootMd5 = await board.ChipMd5Async(selection, bootOffset, bootLength, cancellation).ConfigureAwait(true);
-            appMd5 = await board.ChipMd5Async(selection, appOffset, appLength, cancellation).ConfigureAwait(true);
+            (bootMd5, appMd5) = await board.ReadChecksumsAsync(selection,
+                (bootOffset, bootLength), (appOffset, appLength), cancellation).ConfigureAwait(true);
         }
-        catch (HostBoardChangedException)
-        {
-            return No("A different board answered", "Nothing was written. The board that answered is not the one that was just checked. Connect only your assigned board, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + ".");
-        }
-        catch (Exception ex) when (BoardStopped(ex, cancellation)) { return BoardDidNotRespond(); }
+        catch (Exception ex) when (BoardStopped(ex, cancellation)) { return BoardProblem(ex); }
         var observed = QualificationInstall.ObservedState(manifest, bootMd5, appMd5, helperSha256);
 
         var clock = assignment is null ? pin?.AdmissionState() : assignedClock;
@@ -371,6 +368,13 @@ internal static class QualificationInstaller
     private static QualificationPrepared BoardNotSupported() => new(null, "Board not supported",
         "Nothing was written. The connected device is not a supported Heltec V4 board. Connect only your assigned MeshTrail board, then choose the signed release again.");
 
-    private static QualificationPrepared BoardDidNotRespond() => new(null, "Board did not respond",
-        "Nothing was written. The check may have interrupted the running firmware. Check that the assigned board is plugged in with a data-capable USB cable and that no other program is using it, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + ".");
+    private static QualificationPrepared BoardProblem(Exception error) => error switch
+    {
+        HostBoardChangedException => new(null, "A different board answered",
+            "Nothing was written. The board that answered is not the one that was just checked. Connect only your assigned board, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + "."),
+        BoardReturnTimeoutException => new(null, "Board did not return after restart",
+            "Nothing was written. Windows could not confirm the same board on the original USB port after the check. Check the cable and wait for the assigned board to reappear before choosing the release again. If it stays missing, contact " + LoaderUpdateWorkflow.SupportAt + "."),
+        _ => new(null, "Board did not respond",
+            "Nothing was written. The check may have interrupted the running firmware. Check that the assigned board is plugged in with a data-capable USB cable and that no other program is using it, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + "."),
+    };
 }

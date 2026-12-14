@@ -71,7 +71,7 @@ internal static class DailyLoaderWorker
                 () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), assignment: assignment, assignedClock: clock, operatorSid: sid);
 
             using (var sendHello = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
-                await DailyLoaderProtocol.WriteStatusAsync(pipe, operation.Status, sendHello.Token).ConfigureAwait(true);
+                await DailyLoaderProtocol.WriteHelloAsync(pipe, sendHello.Token).ConfigureAwait(true);
 
             stage = Stage.Requests;
             while (true)

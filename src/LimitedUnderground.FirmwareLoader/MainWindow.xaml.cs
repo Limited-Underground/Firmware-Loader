@@ -276,6 +276,13 @@ public partial class MainWindow : Window
             await using var worker = connection.Client;
             if (worker is null)
             {
+                if (connection.Reference == DailyLoaderClient.VersionMismatch)
+                {
+                    ShowDailyStop("Firmware Loader versions do not match",
+                        "The board was not contacted. Ask your administrator to install the Loader and its background worker " +
+                        "together from the same approved package, then reopen the installed Loader.", false);
+                    return;
+                }
                 ShowDailyStop("Daily qualification unavailable",
                     $"Nothing was written. Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: {connection.Reference}.", false);
                 return;

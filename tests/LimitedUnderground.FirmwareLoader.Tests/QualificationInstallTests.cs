@@ -27,6 +27,7 @@ internal static class QualificationInstallTests
         ("L9 assigned connections install and separately restore through the protected engine", AssignedInstallAndRestore),
         ("L9 assigned connection refuses missing assignment, bad store and substituted release", AssignedRefusals),
         ("L9 assigned connection returns uncertainty after failed startup and blocks another attempt", AssignedUncertainOutcome),
+        ("Inspection stops with specific advice if the same board fails to return after restart", BoardReturnFailure),
         ("L9 tester flow: an unsupported board or one that stops answering is refused in plain words before any write", BoardProblemsArePlain),
         ("L9 tester flow: release refusals say nothing was written and name the support email", RefusalsNameSupport),
         ("L9 tester flow: worker status carries the next step and a support file without board identifiers", StatusCarriesNextStepAndSupportFile),
@@ -131,8 +132,11 @@ internal static class QualificationInstallTests
 
         var ready = Wait(session.PrepareAsync(files, BoardCheckConsent.Granted, CancellationToken.None));
         Require(ready.CanChooseBoard && !ready.CanConfirm && Wait(session.ConfirmAndRunAsync()) is null &&
-            bench.Helper.Commands.SequenceEqual(new[] { "list", "identify", "digests", "digests" }) &&
+            bench.Helper.Commands.SequenceEqual(new[] { "list", "identify", "digests" }) &&
             bench.NothingWritten, "consent permits just the inspection");
+        var checksum = bench.Helper.Calls.Single(call => call[0] == "digests");
+        Require(checksum.Contains("--restart") && checksum[Array.IndexOf(checksum, "--spans") + 1].Split(',').Length == 2,
+            "one MAC-bound connection reads both checksums before restart");
         session.Dispose();
         int calls = bench.Helper.Commands.Count;
         Require(bench.Prepare(consent: BoardCheckConsent.Declined).Workflow is null &&
@@ -157,7 +161,7 @@ internal static class QualificationInstallTests
                 bench.Helper.Flash.AsSpan((int)BenchFlash.AppOffset + padded.Length).SequenceEqual(bench.Before.AsSpan((int)BenchFlash.AppOffset + padded.Length)),
                 "every other byte unchanged");
         Require(bench.Helper.Calls.Where(call => call[0] == "digests").Select(call => call.Contains("--restart"))
-            .SequenceEqual(new[] { true, true, false, false }), "only inspection digests restart the existing firmware");
+            .SequenceEqual(new[] { true, false, false }), "only inspection digests restart the existing firmware");
         Require(bench.Helper.Commands.Count(c => c == "write") == 1 && bench.Helper.Commands.Count(c => c == "boot") == 1, "one write, one boot");
         Require(bench.Store is not null && !bench.Store.HasUnresolvedOperation, "journal resolved");
     }
@@ -441,17 +445,16 @@ internal static class QualificationInstallTests
 
     private static void SwappedBoardStopsInstall()
     {
-        // Before admission: the two inspection checksum reads (digests #1 and #2).
-        foreach (int occurrence in new[] { 1, 2 })
+        // Before admission the first digest command checks both regions on one connection.
+        using (var bench = new Bench())
         {
-            using var bench = new Bench();
-            bench.Helper.SwapOnCommand = "digests"; bench.Helper.SwapOnOccurrence = occurrence;
+            bench.Helper.SwapOnCommand = "digests";
             var stopped = bench.Prepare();
-            Require(stopped.Heading == "A different board answered" && bench.NothingWritten, $"checksum read #{occurrence}: " + stopped.Heading);
+            Require(stopped.Heading == "A different board answered" && bench.NothingWritten, "inspection checksums: " + stopped.Heading);
             RequireNothingWrittenAndSupport(stopped, "a different board answered");
         }
-        // During the attempt: before the write (digests #3), at the write, at readback (digests #4), at boot.
-        foreach (var (command, occurrence, written) in new[] { ("digests", 3, false), ("write", 1, false), ("digests", 4, true), ("boot", 1, true) })
+        // During the attempt: before the write (digests #2), at the write, at readback (digests #3), at boot.
+        foreach (var (command, occurrence, written) in new[] { ("digests", 2, false), ("write", 1, false), ("digests", 3, true), ("boot", 1, true) })
         {
             using var bench = new Bench();
             var prepared = bench.Prepare();
@@ -495,6 +498,23 @@ internal static class QualificationInstallTests
         workflow.StartAsync().GetAwaiter().GetResult();
         Require(workflow.Heading != "Update verified" && bench.Store is not null && bench.Store.HasUnresolvedOperation,
             "unattributed start-up is not verified: " + workflow.Heading);
+    }
+
+    private static void BoardReturnFailure()
+    {
+        foreach (var step in new[] { "identify", "digests" })
+        foreach (bool changed in new[] { false, true })
+        {
+            using var bench = new Bench();
+            if (changed) bench.Helper.ReturnChangedOn = step;
+            else bench.Helper.ReturnTimeoutOn = step;
+            var stopped = bench.Prepare();
+            RequireNothingWrittenAndSupport(stopped, step + " restart");
+            Require(stopped.Heading == (changed ? "A different board answered" : "Board did not return after restart") &&
+                (changed || stopped.Detail.Contains("original USB port", StringComparison.Ordinal)), stopped.Heading);
+            Require(bench.NothingWritten && bench.Helper.Commands.Last() == step && bench.Board.CurrentSelection is null &&
+                bench.Helper.Commands.Count == (step == "identify" ? 2 : 3), "restart failure ends inspection without retry");
+        }
     }
 
     private static void BoardProblemsArePlain()

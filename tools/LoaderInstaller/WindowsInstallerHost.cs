@@ -31,6 +31,8 @@ internal sealed class WindowsInstallerHost(InstallerOptions options) : IInstalle
     private static string InstallDirectory => Path.Combine(ProgramFiles, ProgramDirectoryName);
     private static string ShellPath => Path.Combine(ProgramFiles, "PowerShell", "7", "pwsh.exe");
 
+    public string SetupLockName => @"Global\LimitedUnderground.FirmwareLoader.Installer.V1";
+
     public bool IsAdministrator
     {
         get
@@ -40,17 +42,28 @@ internal sealed class WindowsInstallerHost(InstallerOptions options) : IInstalle
         }
     }
 
-    public void EnsureInstalled(VerifiedPayload payload)
+    public void EnsureInstalled(VerifiedPayload payload, VerifiedPayload? previous)
     {
         ValidateSource();
         using var programFilesGuard = LockedPaths.PinDirectory(ProgramFiles);
         AssertAncestors(new DirectoryInfo(ProgramFiles));
         using var shell = OpenPowerShell();
         var expected = GetInstallHashes(payload);
+        Dictionary<string, string>? prior = null;
         if (LockedPaths.Exists(InstallDirectory))
         {
-            AssertInstalledTree(InstallDirectory, expected);
-            return;
+            try
+            {
+                AssertInstalledTree(InstallDirectory, expected);
+                return; // Same package, including a retry after the app was published.
+            }
+            catch (InstallerRefusalException) when (previous is not null)
+            {
+                // Never accept arbitrary drift. The prior app must match an independently
+                // approved package, with the same reviewed setup scripts and exact ACLs.
+                prior = GetInstallHashes(previous);
+                AssertInstalledTree(InstallDirectory, prior);
+            }
         }
 
         string staging = Path.Combine(ProgramFiles, $"{ProgramDirectoryName}.setup-{Guid.NewGuid():N}");
@@ -67,10 +80,42 @@ internal sealed class WindowsInstallerHost(InstallerOptions options) : IInstalle
                 WriteNew(staging, $"setup/{script}", embedded.CopyTo);
             }
         }
-        AssertInstalledTree(staging, expected);
-        // Publish an intact directory as one rename. Existing or interrupted trees are preserved.
-        Directory.Move(staging, InstallDirectory);
-        AssertInstalledTree(InstallDirectory, expected);
+        if (prior is null)
+        {
+            AssertInstalledTree(staging, expected);
+            Directory.Move(staging, InstallDirectory);
+            AssertInstalledTree(InstallDirectory, expected);
+            return;
+        }
+
+        // Both roles run the same installed EXE and DLL. Use the reviewed task removal
+        // path to disable launches and refuse active workers before moving either file.
+        ReplaceInstalledTree(InstallDirectory, staging,
+            root => AssertInstalledTree(root, prior), root => AssertInstalledTree(root, expected),
+            () => Provision(null, replaceAssignment: false, uninstall: true));
+    }
+
+    internal static void ReplaceInstalledTree(string installed, string staging,
+        Action<string> verifyPrior, Action<string> verifyNew, Action removeIdleWorker)
+    {
+        verifyNew(staging);
+        verifyPrior(installed);
+        removeIdleWorker();
+        string retained = installed + ".previous-" + Guid.NewGuid().ToString("N");
+        // Preserve the complete protected tree. Until normal provisioning succeeds the
+        // task remains absent. A retry also handles interruption between these renames.
+        Directory.Move(installed, retained);
+        try
+        {
+            verifyPrior(retained);
+            Directory.Move(staging, installed);
+        }
+        catch
+        {
+            if (!LockedPaths.Exists(installed)) Directory.Move(retained, installed);
+            throw;
+        }
+        verifyNew(installed);
     }
 
     public string Provision(string? assignmentFile, bool replaceAssignment, bool uninstall)
@@ -119,8 +164,8 @@ internal sealed class WindowsInstallerHost(InstallerOptions options) : IInstalle
                 throw new InstallerRefusalException(DescribeSetupFailure(diagnostics));
             return result switch
             {
-                "Daily worker setup is ready." => "Firmware Loader setup is ready for the assigned Windows user.",
-                "Daily worker setup already matches the approved assignment." => "Firmware Loader setup already matches the approved assignment.",
+                "Daily worker setup is ready." when !uninstall => "Firmware Loader setup is ready for the assigned Windows user.",
+                "Daily worker setup already matches the approved assignment." when !uninstall => "Firmware Loader setup already matches the approved assignment.",
                 "Daily worker registration removed. Protected records were kept." when uninstall =>
                     "Firmware Loader removed its worker task and kept its installed files and protected records.",
                 _ => throw new InstallerRefusalException("Firmware Loader could not confirm setup completion. Ask the installation administrator to check setup."),

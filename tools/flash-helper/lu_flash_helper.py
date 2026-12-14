@@ -33,6 +33,8 @@ REQUIRED_ESPTOOL = "5.3.1"
 REQUIRED_CHIP = "ESP32-S3"
 REQUIRED_FLASH = "16MB"
 SECTOR = 4096
+PORT_RETURN_SECONDS = 8
+PORT_POLL_SECONDS = 0.2
 BOOT_LOADED = "Loaded app from partition at offset 0x10000"
 BOOT_HEALTHY = "companion boot self-check PASS"
 # Trail PR #245: repeated after the self-check and with every heartbeat, so it survives a late port reopen.
@@ -43,6 +45,10 @@ MAC_FORM = re.compile(r"\A[0-9A-F]{2}(?::[0-9A-F]{2}){5}\Z")
 
 class BoardChanged(Exception):
     """A different board answered than the one approved at selection."""
+
+
+class PortReturnTimeout(Exception):
+    """Windows did not report the inspected board back on its original port."""
 
 
 def emit(obj):
@@ -116,6 +122,28 @@ def attributed(reported, mac):
     return reported == mac
 
 
+def wait_for_return(port, mac):
+    """Passively confirm the same USB identity after closing the reset connection."""
+    deadline = time.monotonic() + PORT_RETURN_SECONDS
+    matches = 0
+    # Windows can briefly list the old port, or finish re-enumerating between polls.
+    # Require three consecutive matches without insisting we observed disappearance.
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise PortReturnTimeout()
+        time.sleep(min(PORT_POLL_SECONDS, remaining))
+        if time.monotonic() >= deadline:
+            raise PortReturnTimeout()
+        try:
+            reported = port_mac(port)
+        except OSError:
+            reported = None
+        matches = matches + 1 if attributed(reported, mac) else 0
+        if matches == 3 and time.monotonic() < deadline:
+            return
+
+
 def cmd_list(_args):
     from serial.tools import list_ports
     ports = [{"port": p.device, "vid": p.vid, "pid": p.pid, "serial": p.serial_number or ""}
@@ -125,7 +153,9 @@ def cmd_list(_args):
 
 def cmd_identify(args):
     with connect(args.port, restart=True) as esp:
-        return {"ok": True, "chip": esp.CHIP_NAME, "mac": mac_of(esp), "flash": REQUIRED_FLASH}
+        result = {"ok": True, "chip": esp.CHIP_NAME, "mac": mac_of(esp), "flash": REQUIRED_FLASH}
+    wait_for_return(args.port, result["mac"])
+    return result
 
 
 def parse_spans(text):
@@ -146,7 +176,10 @@ def cmd_digests(args):
     mac = approved_mac(args.mac)
     with connect(args.port, mac, restart=args.restart) as esp:
         out = [{"offset": o, "length": n, "md5": esp.flash_md5sum(o, n).upper()} for o, n in spans]
-        return {"ok": True, "spans": out, "mac": mac_of(esp)}
+        result = {"ok": True, "spans": out, "mac": mac_of(esp)}
+    if args.restart:
+        wait_for_return(args.port, mac)
+    return result
 
 
 def cmd_write(args):
@@ -230,6 +263,8 @@ def main(argv):
     try:
         with contextlib.redirect_stdout(sys.stderr):
             result = handler(args)
+    except PortReturnTimeout:
+        result = {"ok": False, "port_return_timeout": True, "error": "board did not return after restart"}
     except BoardChanged:
         result = {"ok": False, "board_changed": True, "error": "a different board answered on this port"}
     except BaseException as error:  # esptool may raise FatalError or call sys.exit

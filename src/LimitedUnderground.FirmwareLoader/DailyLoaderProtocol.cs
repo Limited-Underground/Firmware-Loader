@@ -19,6 +19,20 @@ internal static class DailyLoaderProtocol
     private const int MaximumImageBytes = 16 * 1024 * 1024;
     private const int MaximumStatusBytes = 8192;
 
+    // The old worker greeted the client with an unversioned status. Missing versions
+    // deserialize as zero. Never send a release or probe a board on that connection.
+    private const int CurrentVersion = 2;
+    private sealed record WorkerHello(int ProtocolVersion);
+
+    internal static Task WriteHelloAsync(Stream stream, CancellationToken cancellation) =>
+        WriteBlockAsync(stream, JsonSerializer.SerializeToUtf8Bytes(new WorkerHello(CurrentVersion)), cancellation);
+
+    internal static async Task<bool> ReadCompatibleHelloAsync(Stream stream, CancellationToken cancellation)
+    {
+        byte[] bytes = await ReadBlockAsync(stream, MaximumStatusBytes, cancellation).ConfigureAwait(true);
+        return JsonSerializer.Deserialize<WorkerHello>(bytes)?.ProtocolVersion == CurrentVersion;
+    }
+
     internal static async Task<DailyLoaderRequest> ReadRequestAsync(Stream stream, CancellationToken cancellation)
     {
         byte[] command = new byte[1];
