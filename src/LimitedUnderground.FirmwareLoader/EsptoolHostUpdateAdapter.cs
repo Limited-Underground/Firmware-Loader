@@ -9,8 +9,8 @@ namespace LimitedUnderground.FirmwareLoader;
 // write; only the written span may change; a write acknowledgement is never verification.
 internal sealed record EsptoolBoardIdentity(string Port, string Mac);
 
-// The board answered, but it is not the supported chip and flash size (for example another
-// Espressif board with the same USB ID). Lets the tester flow say so instead of a generic stop.
+// The board answered, but it is not the supported chip, built-in PSRAM and flash size (for example
+// another Espressif board with the same USB ID, or an ESP32-S3R8 Heltec V4; I-234). Lets the tester flow say so instead of a generic stop.
 internal sealed class UnsupportedBoardException() : IOException("not the supported board");
 
 internal sealed class BoardReturnTimeoutException() : IOException("board did not return after restart");
@@ -71,7 +71,9 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
     {
         lock (gate) selection = null;
         var result = await Run(new[] { "identify", "--port", port }, limits.Identify, cancellation).ConfigureAwait(false);
-        if (result.GetProperty("chip").GetString() != "ESP32-S3" || result.GetProperty("flash").GetString() != "16MB")
+        // I-234: an ESP32-S3R8 (8 MB PSRAM) uses pins the V4 firmware drives; only the R2 is supported.
+        if (result.GetProperty("chip").GetString() != "ESP32-S3" || result.GetProperty("flash").GetString() != "16MB" ||
+            !result.TryGetProperty("psram", out var psram) || psram.ValueKind != JsonValueKind.String || psram.GetString() != "2MB")
             throw new UnsupportedBoardException();
         var mac = result.GetProperty("mac").GetString() ?? "";
         if (mac.Length != 17) throw new InvalidDataException("board identity");
@@ -220,6 +222,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         var result = await runner.RunAsync(arguments, limit, cancellation).ConfigureAwait(false);
         if (Flag(result, "board_changed")) throw new HostBoardChangedException();
         if (Flag(result, "port_return_timeout")) throw new BoardReturnTimeoutException();
+        if (Flag(result, "board_not_supported")) throw new UnsupportedBoardException();
         if (result.ExitCode != 0 || !result.Json.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
             throw new InvalidOperationException("flash helper refused");
         return result.Json;
@@ -259,7 +262,7 @@ internal static class BenchFlash
 {
     // SHA-256 of tools/flash-helper/lu_flash_helper.py, the copy shipped next to the Loader.
     // A test checks it equals the committed file; the runner refuses any other helper.
-    internal const string HelperSha256 = "8DCC9D8B041ADE9F35C83B0C42FBD39283396DAFB8DCBD365F863F848DD6E851";
+    internal const string HelperSha256 = "9FA7117E5FACE9530507D69C8DA28B98BF48B6F1984B16C66F82AA7C7C655DD1";
     internal static IBenchBoard CreateBoard(IFlashHelperRunner runner, string? protectedImageDirectory = null) =>
         new EsptoolHostUpdateAdapter(runner, EsptoolAdapterLimits.Bench, protectedImageDirectory);
 
