@@ -4,7 +4,7 @@ The Firmware Loader checks the packaged flash runtime and the separate flash hel
 
 ## Build a package from approved files
 
-The [input manifest](../tools/flash-runtime-inputs.json) lists the proposed Windows x64 CPython 3.14 archives. The release owner records the approved byte count and uppercase SHA-256 for each input after verifying its provenance. The staged tree is usable only after all pins are filled. The owner still needs to decide how to obtain an esptool 5.3.1 wheel. PyPI publishes a source archive for that version.
+The [input manifest](../tools/flash-runtime-inputs.json) pins all 18 Windows x64 inputs: the CPython 3.14 embeddable archive and 17 wheels, each with its byte count and uppercase SHA-256. PyPI publishes esptool 5.3.1 only as a source archive, so the manifest also pins that archive (`esptoolSource`); the esptool wheel is built locally from it, and the built wheel's byte count and SHA-256 are pinned like the others. The script refuses any input that does not match its pin.
 
 1. Put the approved archives in one local folder. Run [Package-LoaderRuntime.ps1](../tools/Package-LoaderRuntime.ps1) with `-ArchiveDirectory`, an unused `-StageDirectory`, and `-InputManifest` pointing to the recorded manifest. The script checks every input before extraction and writes the exact output hashes to `runtime-files.json`. It installs the Python modules from the wheels without running their scripts.
 2. Build or publish the Loader project with `-p:LoaderRuntimeStage=<stage-directory>`. The build embeds the output hashes in the Loader and copies `flash-runtime` beside it. Use a new output directory. Include the entire application output in the installer payload, including its existing `flash-helper` folder.
