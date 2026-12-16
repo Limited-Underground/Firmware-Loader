@@ -145,14 +145,25 @@ internal sealed class QualificationBoardPin
 
     internal bool IsPinned => File.Exists(PinPath);
 
-    internal bool Matches(string? mac)
+    internal bool Matches(string? mac) => mac is { Length: 17 } && MatchesDigest(MacDigest(mac));
+
+    internal string? PinnedDigest()
     {
         try
         {
-            if (mac is null || mac.Length != 17) return false;
             var stored = File.ReadAllText(PinPath, Encoding.ASCII);
-            return stored.Length == 65 && stored[64] == '\n' &&
-                CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(stored[..64]), Encoding.ASCII.GetBytes(MacDigest(mac)));
+            return stored.Length == 65 && stored[64] == '\n' && stored[..64].All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F') ? stored[..64] : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    internal bool MatchesDigest(string fingerprint)
+    {
+        try
+        {
+            var stored = File.ReadAllText(PinPath, Encoding.ASCII);
+            return fingerprint.Length == 64 && stored.Length == 65 && stored[64] == '\n' &&
+                CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(stored[..64]), Encoding.ASCII.GetBytes(fingerprint));
         }
         catch (Exception) { return false; }
     }

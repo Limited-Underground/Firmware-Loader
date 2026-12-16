@@ -191,6 +191,33 @@ internal sealed class HostOperationStore : IHostOperationLease, IHostUncertainty
         }
     }
 
+    // I-398 reviewed resolution: the exact canonical bytes of the unresolved record, read under
+    // this owner's live lease, so the administrator command can keep a copy before resolving it.
+    internal byte[]? UnresolvedRecordBytes()
+    {
+        lock (gate)
+        {
+            if (active is null || poisoned || committing || ownedOperation is not null) return null;
+            Refresh();
+            return snapshot is { State: "unresolved" } ? Encode(snapshot) : null;
+        }
+    }
+
+    // I-398 reviewed resolution: an elevated administrator command proved, from the approved
+    // board's own chip checksums, that the board holds a signed image this record names. Marks
+    // exactly that unresolved record complete (the same state a verified attempt leaves), with the
+    // same verified commit. A changed, foreign or different record is never touched.
+    internal bool ResolveReviewed(byte[] expectedRecord)
+    {
+        lock (gate)
+        {
+            if (active is null || poisoned || committing || ownedOperation is not null) return false;
+            Refresh();
+            if (snapshot is not { State: "unresolved" } || !Encode(snapshot).AsSpan().SequenceEqual(expectedRecord)) return false;
+            return Commit(snapshot with { State = "complete" });
+        }
+    }
+
     public bool MarkComplete()
     {
         lock (gate)

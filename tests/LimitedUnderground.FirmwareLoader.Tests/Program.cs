@@ -11,6 +11,7 @@ LoaderUpdateUiTests.Output = ScreenshotOutput.Admit(args[0], args[1]);
 var repositoryRoot = Path.GetFullPath(args[0]);
 ReleaseTrustAnchorTests.RepositoryRoot = repositoryRoot;
 QualificationInstallTests.RepositoryRoot = repositoryRoot;
+RecoveryRecordResolverTests.RepositoryRoot = repositoryRoot;
 
 var tests = new (string Name, Action Run)[]
 {
@@ -66,6 +67,7 @@ var tests = new (string Name, Action Run)[]
 .Concat(DailyLoaderClientTests.All)
 .Concat(DailyLoaderPipeTests.All)
 .Concat(HostOperationStoreTests.All)
+.Concat(RecoveryRecordResolverTests.All)
 .Concat(RestrictedTokenStoreTests.All)
 .Concat(MachineRecoveryStorePolicyTests.All)
 .Concat(HostPreservationPlanTests.All)
