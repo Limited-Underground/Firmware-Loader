@@ -21,6 +21,9 @@ internal static class ProductionReleaseManifestTests
         ("T-0043 persists clock high-water across reopen and refuses clock rollback", Clock),
         ("T-0043 persists policy revision across reopen and refuses rollback", Revision),
         ("T-0043 refuses missing corrupt locked or unavailable persisted state", StateFailures),
+        ("T-0043 interrupted state changes retain complete records and both floors", InterruptedAdvance),
+        ("T-0043 one lock covers staging, replacement and readback", ExcludesConcurrentAdvance),
+        ("T-0043 a backup never substitutes for a missing or damaged current state", NoAutomaticRollback),
         ("T-0043 invalid signature cannot advance persisted authority state", FailedAttempt),
     };
     private static void Require(bool ok) { if (!ok) throw new InvalidOperationException("T-0043 production boundary assertion"); }
@@ -120,13 +123,15 @@ internal static class ProductionReleaseManifestTests
     private static void Clock()
     {
         using var f=new Fixture(); f.Now=1200;Require(f.Admit() is not null);
-        f.State=new ProductionAdmissionState(f.StatePath); f.Now=1199;Require(f.Admit() is null);
+        f.State=new ProductionAdmissionState(f.StatePath); f.Now=1199;
+        Require(f.Admit(out var refusal) is null && refusal == "persisted-clock-or-policy");
         f.Now=1200;Require(f.Admit() is not null);f.Now=-1;Require(f.Admit() is null);
     }
     private static void Revision()
     {
         using var f=new Fixture(); f.Data["policyRevision"]=2;f.Policy=f.Policy! with {Revision=2};f.Sign();Require(f.Admit() is not null);
-        f.State=new ProductionAdmissionState(f.StatePath);f.Data["policyRevision"]=1;f.Policy=f.Policy! with {Revision=1};f.Sign();Require(f.Admit() is null);
+        f.State=new ProductionAdmissionState(f.StatePath);f.Data["policyRevision"]=1;f.Policy=f.Policy! with {Revision=1};f.Sign();
+        Require(f.Admit(out var refusal) is null && refusal == "persisted-clock-or-policy");
     }
     private static void StateFailures()
     {
@@ -135,6 +140,67 @@ internal static class ProductionReleaseManifestTests
         f.State=new ProductionAdmissionState(f.StatePath);
         using(var held=new FileStream(f.StatePath,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) Require(f.Admit() is null);
         File.WriteAllText(f.StatePath,"corrupt");Require(f.Admit() is null);
+    }
+    private static void InterruptedAdvance()
+    {
+        foreach (var interruption in Enum.GetValues<HostStoreStep>())
+        {
+            using var f = new Fixture();
+            Require(f.Admit() is not null);
+            string prior = File.ReadAllText(f.StatePath);
+            bool reached = false;
+            f.State = new ProductionAdmissionState(f.StatePath, checkpoint: step =>
+            {
+                if (step != interruption) return;
+                reached = true;
+                throw new IOException();
+            });
+            f.Now = 2000;
+            f.Data["policyRevision"] = 2;
+            f.Policy = f.Policy! with { Revision = 2 };
+            f.Sign();
+            Require(f.Admit(out var refusal) is null && reached && refusal == ProductionAdmissionState.StorageFailure);
+            bool committed = interruption == HostStoreStep.Readback;
+            Require(File.ReadAllText(f.StatePath) == (committed ? "T-0043\n2000\n2\n" : prior));
+            Require(File.ReadAllText(f.StatePath + ".previous") == (committed ? prior : "T-0043\n0\n0\n"));
+            Require(!Directory.EnumerateFiles(f.Root, "*.tmp").Any());
+            var reopened = new ProductionAdmissionState(f.StatePath);
+            Require(!reopened.TryAdvance(committed ? 1999 : 999, 2));
+            if (committed) Require(!reopened.TryAdvance(2000, 1));
+            Require(reopened.TryAdvance(committed ? 2000 : 1000, committed ? 2UL : 1UL));
+        }
+    }
+
+    private static void ExcludesConcurrentAdvance()
+    {
+        using var f = new Fixture();
+        var competing = new ProductionAdmissionState(f.StatePath);
+        var checkedSteps = new List<HostStoreStep>();
+        var writer = new ProductionAdmissionState(f.StatePath, checkpoint: step =>
+        {
+            // The primary is closed here, including after replacement. Only the separate lock excludes this opener.
+            Require(!competing.TryAdvance(3000, 3, out var refusal) && refusal == ProductionAdmissionState.StorageFailure);
+            checkedSteps.Add(step);
+        });
+        Require(writer.TryAdvance(2000, 2));
+        Require(checkedSteps.SequenceEqual(Enum.GetValues<HostStoreStep>()));
+        Require(!competing.TryAdvance(1999, 2) && !competing.TryAdvance(2000, 1));
+        Require(competing.TryAdvance(3000, 3));
+        Require(File.ReadAllText(f.StatePath + ".previous") == "T-0043\n2000\n2\n");
+    }
+
+    private static void NoAutomaticRollback()
+    {
+        using var f = new Fixture();
+        Require(f.Admit() is not null);
+        Require(f.State!.TryAdvance(2000, 2));
+        string retained = File.ReadAllText(f.StatePath + ".previous");
+        File.Move(f.StatePath, f.StatePath + ".retained");
+        Require(f.Admit(out var missing) is null && missing == ProductionAdmissionState.StorageFailure);
+        Require(!File.Exists(f.StatePath));
+        File.WriteAllText(f.StatePath, "T-0043\n20");
+        Require(f.Admit(out var damaged) is null && damaged == ProductionAdmissionState.StorageFailure);
+        Require(File.ReadAllText(f.StatePath) == "T-0043\n20" && File.ReadAllText(f.StatePath + ".previous") == retained);
     }
     private static void FailedAttempt()
     {
@@ -171,7 +237,9 @@ internal static class ProductionReleaseManifestTests
         }
         internal byte[] Bytes()=>Encoding.UTF8.GetBytes(Data.ToJsonString());
         internal void Sign()=>Signature=TestKey.SignData(Bytes(),HashAlgorithmName.SHA256,RSASignaturePadding.Pss);
-        internal ProductionAdmittedRelease? Admit()=>ProductionReleaseAdmission.Admit(Bytes(),Raw,Padded,Signature,KeyBytes,Policy,Current,State,Now,out _);
+        internal ProductionAdmittedRelease? Admit() => Admit(out _);
+        internal ProductionAdmittedRelease? Admit(out string refusal) =>
+            ProductionReleaseAdmission.Admit(Bytes(), Raw, Padded, Signature, KeyBytes, Policy, Current, State, Now, out refusal);
         public void Dispose()
         {
             if(Path.GetDirectoryName(Root)!=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) ||

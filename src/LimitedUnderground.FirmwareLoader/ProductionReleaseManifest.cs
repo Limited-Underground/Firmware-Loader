@@ -1,5 +1,6 @@
 using System.IO;
 using System.Globalization;
+using System.Security.AccessControl;
 using System.Text;
 using System.Text.Json;
 
@@ -102,11 +103,11 @@ internal sealed record ProductionCurrentState(string TargetProfile, string Bootl
 
 
 // Explicit isolated file state, never auto-created/enrolled by admission or registered in production.
-// Exclusive read/check/advance plus Flush(true); missing/corrupt/unwritable state refuses.
-internal sealed class ProductionAdmissionState
+// The lock must outlive replacement of the state file. Only the current record can authorize an advance.
+internal sealed class ProductionAdmissionState(string statePath, bool protectedFile = false, Action<HostStoreStep>? checkpoint = null)
 {
-    private readonly string path;
-    internal ProductionAdmissionState(string path) { this.path = Path.GetFullPath(path); }
+    internal const string StorageFailure = "admission-storage";
+    private readonly string path = Path.GetFullPath(statePath);
     internal static ProductionAdmissionState CreateIsolatedTestState(string directory)
     {
         string root = Path.GetFullPath(directory);
@@ -117,27 +118,101 @@ internal sealed class ProductionAdmissionState
         file.Write(Encoding.ASCII.GetBytes("T-0043\n0\n0\n")); file.Flush(true);
         return new(path);
     }
-    internal bool TryAdvance(long now, ulong revision)
+    internal bool TryAdvance(long now, ulong revision) => TryAdvance(now, revision, out _);
+
+    internal bool TryAdvance(long now, ulong revision, out string refusal)
     {
-        if (now < 0 || revision == 0) return false;
+        refusal = StorageFailure;
         try
         {
             string? parent = Path.GetDirectoryName(path);
             if (parent is null || (File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0 ||
                 (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
-            using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            if (file.Length is < 10 or > 128) return false;
-            byte[] bytes = new byte[(int)file.Length]; file.ReadExactly(bytes);
-            string[] parts = Encoding.ASCII.GetString(bytes).Split('\n');
+
+            string lockPath = path + ".lock";
+            CheckSidecar(lockPath);
+            using var lease = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            HostOperationStore.CheckHandle(lease.SafeFileHandle, lockPath);
+            byte[] prior = ReadState(path);
+            string[] parts = Encoding.ASCII.GetString(prior).Split('\n');
             if (parts.Length != 4 || parts[0] != "T-0043" || parts[3] != "" ||
                 !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out long high) ||
-                !ulong.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out ulong policy) ||
-                now < high || revision < policy) return false;
-            byte[] next = Encoding.ASCII.GetBytes("T-0043\n" + now.ToString(CultureInfo.InvariantCulture) + "\n" + revision.ToString(CultureInfo.InvariantCulture) + "\n");
-            file.Position = 0; file.SetLength(0); file.Write(next); file.Flush(true); return true;
+                !ulong.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out ulong policy)) return false;
+            if (now < high || revision == 0 || revision < policy)
+            {
+                refusal = "persisted-clock-or-policy";
+                return false;
+            }
+
+            byte[] next = Encoding.ASCII.GetBytes(FormattableString.Invariant($"T-0043\n{now}\n{revision}\n"));
+            ReplaceState(prior, next);
+            refusal = "";
+            return true;
         }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            refusal = StorageFailure;
+            // The replacement may already have landed. Never restore a lower floor from the backup.
+            return false;
+        }
+    }
+
+    private static void CheckSidecar(string name)
+    {
+        try
+        {
+            if ((File.GetAttributes(name) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new IOException();
+        }
+        catch (FileNotFoundException) { } // The first admission creates the lock and backup.
+    }
+
+    private byte[] ReadState(string name)
+    {
+        if ((File.GetAttributes(name) & FileAttributes.ReparsePoint) != 0) throw new IOException();
+        using var file = new FileStream(name, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        HostOperationStore.CheckHandle(file.SafeFileHandle, name);
+        if (protectedFile) MachineRecoveryStorePolicy.CheckFile(file.SafeFileHandle);
+        if (file.Length is < 10 or > 128) throw new IOException();
+        byte[] bytes = new byte[(int)file.Length];
+        file.ReadExactly(bytes);
+        return bytes;
+    }
+
+    private void ReplaceState(byte[] prior, byte[] next)
+    {
+        string backup = path + ".previous";
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        // Daily setup verifies both the owner and protected ACL on every reopen.
+        var staging = protectedFile
+            ? new FileInfo(temporary).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.None,
+                4096, FileOptions.WriteThrough, MachineRecoveryStorePolicy.FilePolicy())
+            : new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+        bool replaced = false;
+        try
+        {
+            using (staging)
+            {
+                HostOperationStore.CheckHandle(staging.SafeFileHandle, temporary);
+                if (protectedFile) MachineRecoveryStorePolicy.CheckFile(staging.SafeFileHandle);
+                checkpoint?.Invoke(HostStoreStep.Write);
+                staging.Write(next);
+                checkpoint?.Invoke(HostStoreStep.Flush);
+                staging.Flush(true);
+            }
+            checkpoint?.Invoke(HostStoreStep.Replace);
+            if (!ReadState(path).AsSpan().SequenceEqual(prior)) throw new IOException();
+            CheckSidecar(backup);
+            File.Replace(temporary, path, backup);
+            replaced = true;
+            checkpoint?.Invoke(HostStoreStep.Readback);
+            if (!ReadState(path).AsSpan().SequenceEqual(next) || !ReadState(backup).AsSpan().SequenceEqual(prior))
+                throw new IOException();
+        }
+        finally
+        {
+            if (!replaced) File.Delete(temporary);
+        }
     }
 }
 
@@ -159,7 +234,7 @@ internal sealed class ProductionAdmittedRelease
         refusal = "production-input";
         if (!ProductionReleaseManifest.TryParse(manifestBytes, out var m) || m is null || rawImage is null ||
             paddedImage is null || rawImage.Length > 16 * 1024 * 1024 || paddedImage.Length > 16 * 1024 * 1024 ||
-            signature is null || publicKey is null || policy is null || current is null || persistedState is null) return null;
+            signature is null || publicKey is null || policy is null || current is null) return null;
         rawImage = (byte[])rawImage.Clone(); paddedImage = (byte[])paddedImage.Clone();
         refusal = "production-binding";
         if (!ProductionReleaseAdmission.CurrentBindingsMatch(m, policy, current, now) ||
@@ -169,9 +244,9 @@ internal sealed class ProductionAdmittedRelease
             HostReleaseAdmission.Digest(paddedImage) != m.Text("paddedImageSha256")) return null;
         var admitted = HostReleaseAdmission.AdmitProduction(m, paddedImage, signature, publicKey, policy, now, out refusal);
         if (admitted is null) return null;
-        refusal = "persisted-clock-or-policy";
-        if (!persistedState.TryAdvance(now, m.PolicyRevision)) return null;
-        refusal = ""; return new(m, admitted, persistedState, current);
+        refusal = ProductionAdmissionState.StorageFailure;
+        if (persistedState is null || !persistedState.TryAdvance(now, m.PolicyRevision, out refusal)) return null;
+        return new(m, admitted, persistedState, current);
     }
 }
 internal static class ProductionReleaseAdmission

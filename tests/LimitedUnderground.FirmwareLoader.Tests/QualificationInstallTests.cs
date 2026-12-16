@@ -21,6 +21,7 @@ internal static class QualificationInstallTests
         ("L7 install: a record changed after signing is refused before any write", RefusesChangedRecord),
         ("L7 install: a record for another key is refused before any write", RefusesOtherKey),
         ("L7 install: no board or two boards are refused", RefusesBoardCount),
+        ("L7 install: unavailable release history gives storage advice before and during preflight", AdmissionStorageStops),
         ("L7 install: production session is labelled as a real write, not a simulation", ProductionLabel),
         ("L9 D-132 assignment rejects absent and invalid owner inputs", DailyAssignmentContract),
         ("L9 D-132 worker enforces the operator and exact per-board release pair", DailyBoardAndOperator),
@@ -231,6 +232,31 @@ internal static class QualificationInstallTests
         using var other = RSA.Create(3072);
         var prepared = bench.Prepare(key: other.ExportSubjectPublicKeyInfo());
         Require(prepared.Workflow is null && prepared.Heading == "Release not signed for this Loader" && bench.NothingWritten, "other key");
+    }
+
+    private static void AdmissionStorageStops()
+    {
+        using var bench = new Bench();
+        var workflow = bench.Prepare().Workflow!;
+        using (var held = new FileStream(bench.Pin.StatePath + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            workflow.SelectedChoice = workflow.Choices[0];
+            Require(!workflow.CanConfirm && workflow.Detail.Contains("release check history", StringComparison.Ordinal),
+                "storage failure at selection");
+            RequireSupportEmail(workflow.Detail, "storage failure at selection");
+        }
+        workflow.SelectedChoice = null;
+        workflow.SelectedChoice = workflow.Choices[0];
+        Require(workflow.CanConfirm, "storage available again");
+        workflow.Confirmed = true;
+        File.WriteAllText(bench.Pin.StatePath, "incomplete");
+        workflow.Poll();
+        Require(!workflow.Confirmed && !workflow.CanStart && workflow.Detail.Contains("release check history", StringComparison.Ordinal),
+            "live storage failure clears confirmation");
+        var refused = bench.Prepare();
+        RequireNothingWrittenAndSupport(refused, "damaged admission storage");
+        Require(bench.NothingWritten && refused.Detail.Contains("release check history", StringComparison.Ordinal) &&
+            !refused.Detail.Contains("Windows date", StringComparison.Ordinal), "storage advice without clock rollback advice");
     }
 
     private static void RefusesBoardCount()

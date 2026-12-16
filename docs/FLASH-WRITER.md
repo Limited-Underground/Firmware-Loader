@@ -33,3 +33,4 @@ The source-guard test allows process and flashing code in exactly these two C# f
 - The real-board timings come from the first device session; the values in `EsptoolAdapterLimits.Bench` are first bounds.
 - Host tests use a fake helper that simulates the 16 MB flash and computes real digests. A simulated clock covers delayed and missing USB returns. The revised inspection sequence still needs a Heltec V4 bench check.
 - A successful port check does not establish firmware health. Only the separate startup check after a verified write can do that.
+- Only Espressif chips. The design for an nRF52840 writer (Wio Tracker L1 Pro, post-V1) is in [NRF52-WRITER-DESIGN.md](NRF52-WRITER-DESIGN.md); nothing of it is built.
