@@ -33,3 +33,4 @@ The source-guard test allows process and flashing code in exactly these two C# f
 - The real-board timings come from the first device session; the values in `EsptoolAdapterLimits.Bench` are first bounds.
 - The writer has not run against a board. Host tests use a fake helper that simulates the 16 MB flash and computes real digests.
 - The first real run is the device session (L7, then L8), with the owner present.
+- Only Espressif chips. The design for an nRF52840 writer (Wio Tracker L1 Pro, post-V1) is in [NRF52-WRITER-DESIGN.md](NRF52-WRITER-DESIGN.md); nothing of it is built.
