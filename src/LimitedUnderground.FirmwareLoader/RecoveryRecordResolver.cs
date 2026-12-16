@@ -77,7 +77,8 @@ internal static class RecoveryRecordResolver
         {
             foreach (var (kind, gen, offset, image) in candidates)
             {
-                var md5 = await board.ChipMd5Async(selection, offset, (uint)image.Length, cancellation).ConfigureAwait(false);
+                // A-8 (#94): one MAC-bound read of both regions per connection; only the firmware area counts here.
+                var (_, md5) = await board.ReadChecksumsAsync(selection, (0x0, 0x8000), (offset, (uint)image.Length), cancellation).ConfigureAwait(false);
                 if (md5 is not null && md5 == HostRegionCheck.Md5Hex(image))
                 { matched = kind; generation = gen; imageSha = HostReleaseAdmission.Digest(image); break; }
             }
