@@ -147,6 +147,16 @@ internal sealed class QualificationBoardPin
 
     internal bool Matches(string? mac) => mac is { Length: 17 } && MatchesDigest(MacDigest(mac));
 
+    internal string? PinnedDigest()
+    {
+        try
+        {
+            var stored = File.ReadAllText(PinPath, Encoding.ASCII);
+            return stored.Length == 65 && stored[64] == '\n' && stored[..64].All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F') ? stored[..64] : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     internal bool MatchesDigest(string fingerprint)
     {
         try

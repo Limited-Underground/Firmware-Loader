@@ -15,6 +15,7 @@ internal sealed class LoaderDailyAssignment
 
     internal bool AllowsOperator(string? sid) => string.Equals(OperatorSid, sid, StringComparison.Ordinal);
     internal bool ContainsBoard(string fingerprint) => boards.ContainsKey(fingerprint);
+    internal IReadOnlyCollection<string> Boards => boards.Keys;
     internal bool AllowsRelease(string fingerprint, byte[] manifest)
     {
         if (!boards.TryGetValue(fingerprint, out var release)) return false;

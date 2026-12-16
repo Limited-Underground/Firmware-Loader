@@ -86,3 +86,20 @@ The result reports the package mode, file count and manifest SHA-256. Store that
 The verifier refuses an incorrect manifest digest, a missing, changed or unlisted file and inconsistent runtime or firmware records. It checks package integrity. Signer and board admission remain separate. Preserve publisher verification and exact signed artifact evidence with the release handoff.
 
 Run [Test-LoaderTesterPackage.ps1](../tools/Test-LoaderTesterPackage.ps1) with `-OutputDirectory` pointing at a new local scratch directory. It creates inert files and exercises assembly, verification and refusals without starting an installer, runtime or device.
+
+## Resolving an unresolved attempt
+
+If an install stops with "Outcome unknown – recovery review required", the PC keeps an unresolved record, and the tester path refuses every later install until it is resolved. An administrator resolves it from evidence, never by editing the record:
+
+1. Connect only the approved board.
+2. In an elevated prompt, run the installed Loader with a new report folder and the release folders of the attempt: `LimitedUnderground.FirmwareLoader.exe --resolve-recovery-record <new report folder> <restore release folder> [<install release folder>]`. Start it with `Start-Process -Wait -PassThru` to read its exit code.
+3. Exit code 0 means resolved. Any other code means the record was left unchanged.
+
+The command never writes to the board. It works only under the recovery storage's own lock:
+
+- It accepts only releases signed with the owner's key that name the image the record was made for: a release whose image is that original image, or one that replaces it.
+- It requires exactly one approved board on this PC (the daily assignment's boards plus any board A pin). The record does not name its board, so with two approved boards it cannot tell which one the attempt used, and it refuses. The one connected board must be that board.
+- It reads the chip checksum of the whole written area, the padded image including its erased tail. It resolves only when the checksum equals the original image (nothing was written) or the complete attempted image.
+- Before it resolves, it keeps an exact copy of the old record and a short report (time, Loader version, which image matched, release generation, image SHA-256; no port, MAC or path) in the report folder, and flushes them to disk.
+
+A board whose firmware area matches neither image may be partly written. Restore it with a signed release first. Exit codes: 20 not an elevated administrator, 21 flash runtime not verified, 22 storage unavailable or any unexpected failure, 29 wrong arguments, 30 storage busy, 31 nothing to resolve, 32 report folder exists, 33 no matching signed release, 34 no board or more than one, 35 board did not respond, 36 board not approved, 37 a different board answered, 38 firmware not recognised, 39 report not saved, 40 storage changed, 41 not exactly one approved board on this PC.

@@ -16,7 +16,62 @@ internal static class RecoveryRecordResolverTests
         ("I-398 resolve: unsigned, foreign-key or unrelated releases keep the record", UnsignedReleasesKeep),
         ("I-398 resolve: nothing to resolve, busy store or existing report folder change nothing", Refusals),
         ("I-398 resolve: never writes, resets for a write or boots the board", NeverWrites),
+        ("I-398 resolve: a changed byte in the erased tail of the original keeps the record", TailCorruptionKeeps),
+        ("I-398 resolve: with two approved boards (or none) on the PC it refuses before any board command", OnlyOneApprovedBoard),
+        ("I-398 resolve: command line refuses without elevation or with wrong arguments, and never ends without a code", CommandLineGate),
+        ("I-398 resolve: only the exact argument shapes leave the window path", ArgumentRouting),
     };
+
+    private static void TailCorruptionKeeps()
+    {
+        using var c = new Case();
+        int tailEnd = (int)BenchFlash.AppOffset + QualificationReleaseBuilder.Pad(c.Original).Length;
+        Require(c.Helper.Flash[tailEnd - 1] == 0xFF, "the fixture has an erased tail");
+        c.Helper.Flash[tailEnd - 1] = 0x00;
+        var result = c.Resolve(c.Restore);
+        Require(result.Heading == "Board firmware not recognised" && c.Unresolved && !Directory.Exists(c.Report), result.Heading);
+    }
+
+    private static void OnlyOneApprovedBoard()
+    {
+        using var c = new Case();
+        var other = QualificationBoardPin.MacDigest(EsptoolHostUpdateAdapterTests.FakeHelper.OtherMac);
+        var two = c.Resolve(new[] { c.Restore }, new[] { c.Approved, other });
+        Require(two.Code == 41 && two.Heading == "More than one approved board" && c.Unresolved, two.Heading);
+        var none = c.Resolve(new[] { c.Restore }, Array.Empty<string>());
+        Require(none.Code == 41 && c.Unresolved, none.Heading);
+        Require(c.Helper.Commands.Count == 0 && !Directory.Exists(c.Report), "no board command and no report");
+    }
+
+    private static void CommandLineGate()
+    {
+        static int Run(string[] args, bool admin, Func<string[], Task<int>> elevated) =>
+            RecoveryRecordResolver.RunAsync(args, () => admin, elevated).GetAwaiter().GetResult();
+        int calls = 0;
+        Task<int> Ok(string[] _) { calls++; return Task.FromResult(0); }
+        string[] good = { RecoveryRecordResolver.Argument, "report", "release" };
+        Require(Run(good, false, Ok) == 20 && calls == 0, "not elevated: exit 20, nothing run");
+        foreach (var bad in new[] { new[] { RecoveryRecordResolver.Argument, "report" }, new[] { "--other", "a", "b" },
+            new[] { RecoveryRecordResolver.Argument, "r", "a", "b", "c" } })
+            Require(Run(bad, true, Ok) == 29, "wrong arguments: exit 29");
+        Require(calls == 0, "nothing run for wrong arguments");
+        Require(Run(good, true, Ok) == 0 && calls == 1, "elevated: runs");
+        Require(Run(good, true, _ => throw new UnauthorizedAccessException()) == 22, "a throw becomes exit 22");
+        Require(Run(good, true, _ => Task.FromException<int>(new FileNotFoundException())) == 22, "a faulted task becomes exit 22");
+        Require(RecoveryRecordResolver.RunAsync(good, () => throw new InvalidOperationException(), Ok).GetAwaiter().GetResult() == 22,
+            "a failing elevation check becomes exit 22");
+    }
+
+    private static void ArgumentRouting()
+    {
+        Require(LoaderCommandLine.ModeFor(Array.Empty<string>()) == LoaderStartMode.Window, "no arguments");
+        Require(LoaderCommandLine.ModeFor(new[] { LoaderMachineSetup.Argument }) == LoaderStartMode.MachineSetup, "setup");
+        Require(LoaderCommandLine.ModeFor(new[] { LoaderMachineSetup.Argument, "x" }) == LoaderStartMode.Window, "setup takes no extra argument");
+        Require(LoaderCommandLine.ModeFor(new[] { DailyLoaderWorker.Argument }) == LoaderStartMode.DailyWorker, "worker");
+        Require(LoaderCommandLine.ModeFor(new[] { RecoveryRecordResolver.Argument, "r", "a" }) == LoaderStartMode.ResolveRecoveryRecord, "resolve");
+        Require(LoaderCommandLine.ModeFor(new[] { RecoveryRecordResolver.Argument }) == LoaderStartMode.ResolveRecoveryRecord, "resolve with too few arguments still exits with a code (29)");
+        Require(LoaderCommandLine.ModeFor(new[] { "x", RecoveryRecordResolver.Argument }) == LoaderStartMode.Window, "only as the first argument");
+    }
 
     private static void Require(bool ok, string what) { if (!ok) throw new InvalidOperationException("I-398 resolve: " + what); }
     private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
@@ -40,7 +95,8 @@ internal static class RecoveryRecordResolverTests
             Directory.CreateDirectory(Root);
             Board = BenchFlash.CreateBoard(Helper);
             Boot.CopyTo(Helper.Flash, 0);
-            Original.CopyTo(Helper.Flash, (int)BenchFlash.AppOffset);
+            // As written by esptool: the image, then the erased (0xFF) tail of its last sector.
+            QualificationReleaseBuilder.Pad(Original).CopyTo(Helper.Flash, (int)BenchFlash.AppOffset);
             Install = Signed(Update, Original, 2, 1, Key);
             Restore = Signed(Original, Update, 3, 2, Key);
             RecordDigest = HostReleaseAdmission.Digest(QualificationReleaseBuilder.Pad(Original));
@@ -65,8 +121,8 @@ internal static class RecoveryRecordResolverTests
         internal string Approved => QualificationBoardPin.MacDigest(EsptoolHostUpdateAdapterTests.FakeHelper.ApprovedMac);
 
         internal RecoveryResolveResult Resolve(params QualificationReleaseFiles[] releases) => Resolve(releases, null);
-        internal RecoveryResolveResult Resolve(QualificationReleaseFiles[] releases, Func<string, bool>? approved) =>
-            Wait(RecoveryRecordResolver.ResolveAsync(Store, Board, approved ?? (f => f == Approved), releases,
+        internal RecoveryResolveResult Resolve(QualificationReleaseFiles[] releases, string[]? approved) =>
+            Wait(RecoveryRecordResolver.ResolveAsync(Store, Board, approved ?? new[] { Approved }, releases,
                 Key.ExportSubjectPublicKeyInfo(), Report, new DateTimeOffset(2026, 12, 16, 16, 0, 0, TimeSpan.Zero), CancellationToken.None));
 
         internal bool Unresolved => new HostOperationStore(StoreRoot).HasUnresolvedOperation;
@@ -124,7 +180,7 @@ internal static class RecoveryRecordResolverTests
     {
         using (var c = new Case())
         {
-            var result = c.Resolve(new[] { c.Restore }, _ => false);
+            var result = c.Resolve(new[] { c.Restore }, new[] { QualificationBoardPin.MacDigest(EsptoolHostUpdateAdapterTests.FakeHelper.OtherMac) });
             Require(result.Heading == "Board not approved" && c.Unresolved, result.Heading);
             Require(!c.Helper.Commands.Contains("digests"), "no checksum read of an unapproved board");
         }

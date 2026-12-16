@@ -14,8 +14,11 @@ internal sealed record RecoveryResolveResult(int Code, string Heading, string De
 //   1. reads the unresolved record (it names the image the board held before the attempt);
 //   2. accepts only owner-signed releases that name that image, either as their own image (the
 //      original) or as the image they replace (the attempted update);
-//   3. identifies the one connected board and requires it to be the approved board;
-//   4. reads the chip checksum of the firmware area and requires it to equal one of those images;
+//   3. requires exactly one approved board on this PC (the record does not name its board, so with
+//      two approved boards it could not tell which one the attempt used), identifies the one
+//      connected board and requires it to be that board;
+//   4. reads the chip checksum of the whole written area (the padded image, including its erased
+//      tail) and requires it to equal one of those images;
 //   5. keeps a copy of the record and a short report (no port, MAC or path) in a new folder;
 //   6. only then marks that exact record complete.
 // Anything else leaves the record as it is.
@@ -24,7 +27,7 @@ internal static class RecoveryRecordResolver
     internal const string Argument = "--resolve-recovery-record";
 
     internal static async Task<RecoveryResolveResult> ResolveAsync(HostOperationStore store, IBenchBoard board,
-        Func<string, bool> isApprovedBoard, IReadOnlyList<QualificationReleaseFiles> releases, byte[] trustedKey,
+        IReadOnlyCollection<string> approvedBoards, IReadOnlyList<QualificationReleaseFiles> releases, byte[] trustedKey,
         string reportFolder, DateTimeOffset now, CancellationToken cancellation)
     {
         static RecoveryResolveResult No(int code, string heading, string detail) => new(code, heading, detail + " The record was not changed.");
@@ -34,6 +37,10 @@ internal static class RecoveryRecordResolver
         var record = store.UnresolvedRecordBytes();
         string? expected = store.RecoveryDigest;
         if (record is null || expected is null) return No(31, "Nothing to resolve", "The recovery storage has no unresolved attempt.");
+        if (approvedBoards.Count != 1)
+            return No(41, approvedBoards.Count == 0 ? "No approved board" : "More than one approved board",
+                "The record does not name its board, so this command needs exactly one approved board on this PC.");
+        string approved = approvedBoards.Single();
         if (Directory.Exists(reportFolder) || File.Exists(reportFolder))
             return No(32, "Report folder already exists", "Choose a new folder for the copy of the record.");
 
@@ -45,7 +52,7 @@ internal static class RecoveryRecordResolver
             uint offset = checked((uint)manifest.Number("destinationOffset"));
             if (offset != BenchFlash.AppOffset) continue;
             if (manifest.Text("paddedImageSha256") == expected)
-                candidates.Add(("original", manifest.Number("generation"), offset, snapshot.Raw));
+                candidates.Add(("original", manifest.Number("generation"), offset, snapshot.Padded));
             if (manifest.Text("recoveryImageDigest") == expected)
                 candidates.Add(("attempted", manifest.Number("generation"), offset, snapshot.Padded));
         }
@@ -62,7 +69,7 @@ internal static class RecoveryRecordResolver
         catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or OperationCanceledException)
         { return No(35, "Board did not respond", "Check the cable and that no other program is using the board."); }
         var mac = board.MacOf(selection);
-        if (mac is not { Length: 17 } || !isApprovedBoard(QualificationBoardPin.MacDigest(mac)))
+        if (mac is not { Length: 17 } || QualificationBoardPin.MacDigest(mac) != approved)
             return No(36, "Board not approved", "The connected board is not the approved board.");
 
         string? matched = null; ulong generation = 0; string imageSha = "";
@@ -94,6 +101,7 @@ internal static class RecoveryRecordResolver
                 "Release generation: " + generation,
                 "Image SHA-256: " + imageSha,
                 "Previous record kept as: uncertainty.json", "")));
+            FlushDirectory(reportFolder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return No(39, "Copy of the record not saved", "The report folder could not be written."); }
@@ -125,6 +133,21 @@ internal static class RecoveryRecordResolver
         { return false; }
     }
 
+    // The copies must be durable before the record changes: flush the folder entry too.
+    private static void FlushDirectory(string folder)
+    {
+        using var handle = CreateFileW(folder, 0x40000000 /* GENERIC_WRITE */, 7 /* share read, write, delete */, IntPtr.Zero,
+            3 /* OPEN_EXISTING */, 0x02000000 /* FILE_FLAG_BACKUP_SEMANTICS */, IntPtr.Zero);
+        if (handle.IsInvalid || !FlushFileBuffers(handle)) throw new IOException("report folder not flushed");
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
+        uint disposition, uint flags, IntPtr template);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool FlushFileBuffers(Microsoft.Win32.SafeHandles.SafeFileHandle handle);
+
     private static void WriteNew(string path, byte[] bytes)
     {
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -138,33 +161,39 @@ internal static class RecoveryRecordResolver
     // Entry point: run as an elevated administrator, with the approved board alone on the PC:
     //   LimitedUnderground.FirmwareLoader.exe --resolve-recovery-record <report folder> <release folder> [<release folder>]
     // Exit code 0 = resolved; any other code names the refusal and leaves the record unchanged.
-    internal static async Task<int> RunAsync(string[] args)
+    internal static Task<int> RunAsync(string[] args) => RunAsync(args, MachineRecoveryStorePolicy.IsElevatedAdministrator, RunElevatedAsync);
+
+    internal static async Task<int> RunAsync(string[] args, Func<bool> isElevatedAdministrator, Func<string[], Task<int>> elevated)
     {
-        if (args.Length is < 3 or > 4 || args[0] != Argument) return 29;
-        if (!MachineRecoveryStorePolicy.IsElevatedAdministrator()) return 20;
+        try
+        {
+            if (args.Length is < 3 or > 4 || args[0] != Argument) return 29;
+            if (!isElevatedAdministrator()) return 20;
+            return await elevated(args).ConfigureAwait(false);
+        }
+        catch (Exception) { return 22; } // never end without an exit code
+    }
+
+    private static async Task<int> RunElevatedAsync(string[] args)
+    {
         var releases = new List<QualificationReleaseFiles>();
         foreach (var folder in args.Skip(2))
             if (QualificationReleaseFiles.TryRead(folder) is { } files) releases.Add(files);
-        try
-        {
-            var runtime = PackagedFlashRuntime.OpenInstalled();
-            string helper = Path.Combine(AppContext.BaseDirectory, "flash-helper", "lu_flash_helper.py");
-            if (runtime is null || !ProcessFlashHelperRunner.FileMatches(helper, BenchFlash.HelperSha256)) return 21;
-            var board = BenchFlash.CreateBoard(new ProcessFlashHelperRunner(runtime.CreateHelperInstall(helper)));
-            var store = MachineRecoveryStorePolicy.Open();
-            var approved = ApprovedBoards();
-            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            var result = await ResolveAsync(store, board, approved, releases, ReleaseTrustAnchor.PublicKeySpki(),
-                Path.GetFullPath(args[1]), DateTimeOffset.UtcNow, limit.Token).ConfigureAwait(false);
-            return result.Code;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return 22; }
+        var runtime = PackagedFlashRuntime.OpenInstalled();
+        string helper = Path.Combine(AppContext.BaseDirectory, "flash-helper", "lu_flash_helper.py");
+        if (runtime is null || !ProcessFlashHelperRunner.FileMatches(helper, BenchFlash.HelperSha256)) return 21;
+        var board = BenchFlash.CreateBoard(new ProcessFlashHelperRunner(runtime.CreateHelperInstall(helper)));
+        var store = MachineRecoveryStorePolicy.Open();
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var result = await ResolveAsync(store, board, ApprovedBoards(), releases, ReleaseTrustAnchor.PublicKeySpki(),
+            Path.GetFullPath(args[1]), DateTimeOffset.UtcNow, limit.Token).ConfigureAwait(false);
+        return result.Code;
     }
 
-    // The approved board: this PC's daily assignment, or the qualification board A pin.
-    private static Func<string, bool> ApprovedBoards()
+    // The approved boards on this PC: the daily assignment's boards and the qualification board A pin.
+    private static IReadOnlyCollection<string> ApprovedBoards()
     {
-        LoaderDailyAssignment? assignment = null;
+        var approved = new HashSet<string>(StringComparer.Ordinal);
         if (MachineRecoveryStorePolicy.HasDailyState)
         {
             using var setup = MachineRecoveryStorePolicy.OpenDailyAssignment(out var file, out _);
@@ -172,10 +201,11 @@ internal static class RecoveryRecordResolver
             {
                 var bytes = new byte[(int)file.Length];
                 file.ReadExactly(bytes);
-                if (!LoaderDailyAssignment.TryParse(bytes, out assignment)) assignment = null;
+                if (LoaderDailyAssignment.TryParse(bytes, out var assignment) && assignment is not null)
+                    approved.UnionWith(assignment.Boards);
             }
         }
-        var pin = new QualificationBoardPin(QualificationBoardPin.RootPath);
-        return fingerprint => assignment?.ContainsBoard(fingerprint) == true || pin.MatchesDigest(fingerprint);
+        if (new QualificationBoardPin(QualificationBoardPin.RootPath).PinnedDigest() is { } pinned) approved.Add(pinned);
+        return approved;
     }
 }
