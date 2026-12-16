@@ -11,6 +11,7 @@ LoaderUpdateUiTests.Output = ScreenshotOutput.Admit(args[0], args[1]);
 var repositoryRoot = Path.GetFullPath(args[0]);
 ReleaseTrustAnchorTests.RepositoryRoot = repositoryRoot;
 QualificationInstallTests.RepositoryRoot = repositoryRoot;
+RecoveryRecordResolverTests.RepositoryRoot = repositoryRoot;
 
 var tests = new (string Name, Action Run)[]
 {

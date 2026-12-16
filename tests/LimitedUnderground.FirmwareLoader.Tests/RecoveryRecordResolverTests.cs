@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 // approved board's own chip checksums. Fake helper (in-memory flash), isolated test store.
 internal static class RecoveryRecordResolverTests
 {
+    internal static string RepositoryRoot { get; set; } = "";
+
     internal static IReadOnlyList<(string Name, Action Run)> All { get; } = new (string, Action)[]
     {
         ("I-398 resolve: board still on the original image resolves and keeps a copy", OriginalResolves),
@@ -82,14 +84,11 @@ internal static class RecoveryRecordResolverTests
         Require(!MachineRecoveryStorePolicy.MayOpenDailyAssignment(false, true, false), "an administrator may not by default");
         Require(MachineRecoveryStorePolicy.MayOpenDailyAssignment(false, true, true), "an elevated administrator may, for the resolve command's read");
         Require(!MachineRecoveryStorePolicy.MayOpenDailyAssignment(false, false, true), "a standard user may not");
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "src", "LimitedUnderground.FirmwareLoader", "RecoveryRecordResolver.cs")))
-            dir = Path.GetDirectoryName(dir);
-        Require(dir is not null, "source found");
-        var source = File.ReadAllText(Path.Combine(dir!, "src", "LimitedUnderground.FirmwareLoader", "RecoveryRecordResolver.cs"));
+        string dir = RepositoryRoot;
+        var source = File.ReadAllText(Path.Combine(dir, "src", "LimitedUnderground.FirmwareLoader", "RecoveryRecordResolver.cs"));
         Require(source.Contains("OpenDailyAssignment(out var file, out _, administratorRead: true)", StringComparison.Ordinal), "the resolve command asks for the administrator read");
         Require(source.Contains("{ return 42; }", StringComparison.Ordinal), "an unreadable assignment has its own exit code");
-        var others = Directory.EnumerateFiles(Path.Combine(dir!, "src"), "*.cs", SearchOption.AllDirectories)
+        var others = Directory.EnumerateFiles(Path.Combine(dir, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(p => !p.EndsWith("RecoveryRecordResolver.cs", StringComparison.Ordinal))
             .Where(p => File.ReadAllText(p).Contains("administratorRead: true", StringComparison.Ordinal)).ToArray();
         Require(others.Length == 0, "no other caller asks for the administrator read");
