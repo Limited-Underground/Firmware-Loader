@@ -30,14 +30,14 @@ internal sealed class QualificationOperationSession(LoaderSessionController cont
         current.CanConfirm, current.Choices.Count == 1 ? current.Choices[0].DisplayName : null,
         current.NextStep, current.SupportReport(DateTimeOffset.UtcNow, LoaderSupportFile.LoaderVersion)) : status;
 
-    internal async Task<QualificationOperationStatus> PrepareAsync(QualificationReleaseFiles files, CancellationToken cancellation)
+    internal async Task<QualificationOperationStatus> PrepareAsync(QualificationReleaseFiles files, BoardCheckConsent consent, CancellationToken cancellation)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (preparing || workflow is not null) return Status;
         preparing = true;
         try
         {
-            var prepared = await QualificationInstaller.PrepareAssignedAsync(controller, files, board, pin, openStore,
+            var prepared = await QualificationInstaller.PrepareAssignedAsync(controller, files, consent, board, pin, openStore,
                 helperSha256, trustedKey, milliseconds, cancellation, assignment, assignedClock, operatorSid).ConfigureAwait(true);
             if (!disposed)
             {

@@ -56,6 +56,21 @@ Setup verifies the package manifest digest and staged payload before copying the
 
 Repeat the same command with the same package and assignment to preserve state. For an authorized board-list replacement with the same operator, add `--replace-assignment`. For task removal, invoke the reviewed installer with `--uninstall` from PowerShell as an administrator. Protected records remain for the next setup or an owner-approved retirement.
 
+## Upgrade the Loader and daily worker together
+
+The installed window and the scheduled SYSTEM worker use the same executable and DLL. The worker runs with `--daily-worker`. A window that receives an older or incompatible greeting stops before sending any release files and shows **Firmware Loader versions do not match**.
+
+Close the Loader and let any active attempt finish. Verify the new installer and both independently approved package manifest digests. Keep the previous package intact. For this helper update, every signed install and restore release needs a new signature over its rebuilt record. Reissue the same operator's assignment with the new install and restore manifest digests for every board.
+
+```powershell
+& $setup --package $package --manifest-sha256 $approvedPackageHash --assignment-file $privateAssignment --replace-assignment --previous-package $previousPackage --previous-manifest-sha256 $previousApprovedPackageHash
+if ($LASTEXITCODE -ne 0) { throw 'Firmware Loader upgrade stopped.' }
+```
+
+Setup refuses an overlapping setup run or an unrecognized installation. It checks the previous package, installed files, permissions and embedded provisioning scripts, then stages and checks the complete new app. It disables launches and refuses an active worker before removing the idle task registration. It retains the previous protected directory alongside the installation, moves the complete new directory into the fixed location, and provisions the same task again. The protected journal, admission clock and user binding remain in place.
+
+If interrupted, keep both packages and the approved assignment and repeat the same setup command. The worker can remain disabled or absent until setup completes. Resolve any pending recovery review first. Open the installed Loader again after setup succeeds.
+
 ## Assemble and verify
 
 Use [New-LoaderTesterPackage.ps1](../tools/New-LoaderTesterPackage.ps1) with PowerShell 7.5 or later. Prepare an owner-reviewed input lock with `format` set to `LU-LOADER-TESTER-INPUTS-V1`, `mode` set to `fixture` or `qualification-candidate`, and a `files` object keyed by the exact forward-slash package paths in the table. Each entry has exactly two keys, `size` for the file’s byte count and `sha256` for its uppercase SHA-256.

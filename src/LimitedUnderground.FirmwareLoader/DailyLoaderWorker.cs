@@ -71,7 +71,7 @@ internal static class DailyLoaderWorker
                 () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), assignment: assignment, assignedClock: clock, operatorSid: sid);
 
             using (var sendHello = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
-                await DailyLoaderProtocol.WriteStatusAsync(pipe, operation.Status, sendHello.Token).ConfigureAwait(true);
+                await DailyLoaderProtocol.WriteHelloAsync(pipe, sendHello.Token).ConfigureAwait(true);
 
             stage = Stage.Requests;
             while (true)
@@ -85,10 +85,10 @@ internal static class DailyLoaderWorker
                 QualificationOperationStatus response;
                 switch (request)
                 {
-                    case DailyLoaderRequest.Prepare:
+                    case DailyLoaderRequest.CheckBoard:
                         var files = await DailyLoaderProtocol.ReadReleaseAsync(pipe, receive.Token).ConfigureAwait(true);
                         using (var prepare = new CancellationTokenSource(TimeSpan.FromMinutes(10)))
-                            response = await operation.PrepareAsync(files, prepare.Token).ConfigureAwait(true);
+                            response = await operation.PrepareAsync(files, BoardCheckConsent.Granted, prepare.Token).ConfigureAwait(true);
                         break;
                     case DailyLoaderRequest.Select:
                         operation.SelectBoard();
@@ -115,7 +115,7 @@ internal static class DailyLoaderWorker
             }
         }
         catch (EndOfStreamException) { return 0; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             InvalidOperationException or Win32Exception or OperationCanceledException) { return ExceptionCode(stage); }
     }
 

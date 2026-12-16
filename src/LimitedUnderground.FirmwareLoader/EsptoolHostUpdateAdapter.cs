@@ -9,9 +9,11 @@ namespace LimitedUnderground.FirmwareLoader;
 // write; only the written span may change; a write acknowledgement is never verification.
 internal sealed record EsptoolBoardIdentity(string Port, string Mac);
 
-// The board answered, but it is not the supported chip and flash size (for example another
-// Espressif board with the same USB ID). Lets the tester flow say so instead of a generic stop.
+// The board answered, but it is not the supported chip, built-in PSRAM and flash size (for example
+// another Espressif board with the same USB ID, or an ESP32-S3R8 Heltec V4; I-234). Lets the tester flow say so instead of a generic stop.
 internal sealed class UnsupportedBoardException() : IOException("not the supported board");
+
+internal sealed class BoardReturnTimeoutException() : IOException("board did not return after restart");
 
 internal sealed record EsptoolAdapterLimits(TimeSpan List, TimeSpan Identify, TimeSpan Digests, TimeSpan Write, TimeSpan Boot, int BootWatchSeconds)
 {
@@ -64,12 +66,14 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
             .Select(p => p.GetProperty("port").GetString() ?? "").Where(p => p.Length > 0).ToArray();
     }
 
-    // Runs only when the user picks one board. Read-only: chip, MAC and flash size.
+    // After inspection consent, identify the chip, MAC and flash size and request a normal restart.
     public async Task<HostSelection> SelectAsync(string port, CancellationToken cancellation)
     {
         lock (gate) selection = null;
         var result = await Run(new[] { "identify", "--port", port }, limits.Identify, cancellation).ConfigureAwait(false);
-        if (result.GetProperty("chip").GetString() != "ESP32-S3" || result.GetProperty("flash").GetString() != "16MB")
+        // I-234: an ESP32-S3R8 (8 MB PSRAM) uses pins the V4 firmware drives; only the R2 is supported.
+        if (result.GetProperty("chip").GetString() != "ESP32-S3" || result.GetProperty("flash").GetString() != "16MB" ||
+            !result.TryGetProperty("psram", out var psram) || psram.ValueKind != JsonValueKind.String || psram.GetString() != "2MB")
             throw new UnsupportedBoardException();
         var mac = result.GetProperty("mac").GetString() ?? "";
         if (mac.Length != 17) throw new InvalidDataException("board identity");
@@ -163,12 +167,15 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         return new HostBootResult(healthy ? digest : "", healthy, protectedOk);
     }
 
-    // Read-only: the chip's MD5 of one region, for the board-state check before admission.
-    public async Task<string?> ChipMd5Async(HostSelection selection, uint offset, uint length, CancellationToken cancellation)
+    // Check both regions on one MAC-bound connection, with one restart after the reads.
+    public async Task<(string? Boot, string? App)> ReadChecksumsAsync(HostSelection selection,
+        (uint Offset, uint Length) boot, (uint Offset, uint Length) app, CancellationToken cancellation)
     {
         var board = Expect(selection);
-        if (length == 0 || (ulong)offset + length > FlashSize) return null;
-        return (await Digests(board, new[] { (offset, length) }, cancellation).ConfigureAwait(false))[0];
+        (uint Offset, uint Length)[] regions = [boot, app];
+        if (regions.Any(r => r.Length == 0 || (ulong)r.Offset + r.Length > FlashSize)) return (null, null);
+        var hashes = await Digests(board, regions, cancellation, restart: true).ConfigureAwait(false);
+        return (hashes[0], hashes[1]);
     }
 
     public string? MacOf(HostSelection selection)
@@ -186,10 +193,13 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         }
     }
 
-    private async Task<string[]> Digests(EsptoolBoardIdentity board, (uint Offset, uint Length)[] layout, CancellationToken cancellation)
+    private async Task<string[]> Digests(EsptoolBoardIdentity board, (uint Offset, uint Length)[] layout,
+        CancellationToken cancellation, bool restart = false)
     {
         string list = string.Join(",", layout.Select(s => "0x" + s.Offset.ToString("X") + ":0x" + s.Length.ToString("X")));
-        var result = await RunBound(board, new[] { "digests", "--port", board.Port, "--mac", board.Mac, "--spans", list }, limits.Digests, cancellation).ConfigureAwait(false);
+        string[] arguments = ["digests", "--port", board.Port, "--mac", board.Mac, "--spans", list];
+        if (restart) arguments = [.. arguments, "--restart"];
+        var result = await RunBound(board, arguments, limits.Digests, cancellation).ConfigureAwait(false);
         var items = result.GetProperty("spans").EnumerateArray().ToArray();
         if (items.Length != layout.Length) throw new InvalidDataException("digest count");
         var digests = new string[layout.Length];
@@ -203,9 +213,16 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         return digests;
     }
 
+    private static bool Flag(FlashHelperResult result, string name) =>
+        result.Json.ValueKind == JsonValueKind.Object &&
+        result.Json.TryGetProperty(name, out var flag) && flag.ValueKind == JsonValueKind.True;
+
     private async Task<JsonElement> Run(string[] arguments, TimeSpan limit, CancellationToken cancellation)
     {
         var result = await runner.RunAsync(arguments, limit, cancellation).ConfigureAwait(false);
+        if (Flag(result, "board_changed")) throw new HostBoardChangedException();
+        if (Flag(result, "port_return_timeout")) throw new BoardReturnTimeoutException();
+        if (Flag(result, "board_not_supported")) throw new UnsupportedBoardException();
         if (result.ExitCode != 0 || !result.Json.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
             throw new InvalidOperationException("flash helper refused");
         return result.Json;
@@ -218,15 +235,15 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
     private async Task<JsonElement> RunBound(EsptoolBoardIdentity board, string[] arguments, TimeSpan limit, CancellationToken cancellation)
     {
         var result = await runner.RunAsync(arguments, limit, cancellation).ConfigureAwait(false);
-        bool changed = result.Json.ValueKind == JsonValueKind.Object &&
-            result.Json.TryGetProperty("board_changed", out var flag) && flag.ValueKind == JsonValueKind.True;
-        if (!changed && result.ExitCode == 0 && result.Json.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
+        bool changed = Flag(result, "board_changed");
+        bool timedOut = Flag(result, "port_return_timeout");
+        if (!changed && !timedOut && result.ExitCode == 0 && result.Json.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
         {
             if (result.Json.TryGetProperty("mac", out var mac) && mac.ValueKind == JsonValueKind.String &&
                 string.Equals(mac.GetString(), board.Mac, StringComparison.Ordinal)) return result.Json;
             changed = true;
         }
-        if (!changed) throw new InvalidOperationException("flash helper refused");
+        if (!changed && !timedOut) throw new InvalidOperationException("flash helper refused");
         lock (gate)
         {
             if (selection?.Identity is EsptoolBoardIdentity current && ReferenceEquals(current, board))
@@ -234,6 +251,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
                 selection = null; spans = null; before = null; writtenIndex = -1; writtenSha256 = null; protectedMatched = false;
             }
         }
+        if (!changed) throw new BoardReturnTimeoutException();
         throw new HostBoardChangedException();
     }
 }
@@ -244,7 +262,7 @@ internal static class BenchFlash
 {
     // SHA-256 of tools/flash-helper/lu_flash_helper.py, the copy shipped next to the Loader.
     // A test checks it equals the committed file; the runner refuses any other helper.
-    internal const string HelperSha256 = "23DB75A8F3194D64E5BF46CC2FF54650759FF680A1CF4211CFC3DEE348BC86A9";
+    internal const string HelperSha256 = "9FA7117E5FACE9530507D69C8DA28B98BF48B6F1984B16C66F82AA7C7C655DD1";
     internal static IBenchBoard CreateBoard(IFlashHelperRunner runner, string? protectedImageDirectory = null) =>
         new EsptoolHostUpdateAdapter(runner, EsptoolAdapterLimits.Bench, protectedImageDirectory);
 
