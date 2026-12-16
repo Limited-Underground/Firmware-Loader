@@ -553,6 +553,18 @@ internal static class QualificationInstallTests
                 other.Detail.StartsWith("Nothing was written.", StringComparison.Ordinal) && bench.NothingWritten && !bench.Pin.IsPinned,
                 "another Espressif board is named as unsupported: " + other.Heading);
         }
+        // I-234: an ESP32-S3R8 Heltec V4, whether the helper refuses it or reports 8 MB PSRAM.
+        foreach (bool helperRefuses in new[] { true, false })
+        {
+            using var bench = new Bench();
+            if (helperRefuses) bench.Helper.NotSupported = true;
+            else bench.Helper.Psram = "8MB";
+            var r8 = bench.Prepare();
+            Require(r8.Workflow is null && r8.Heading == "Board not supported" &&
+                r8.Detail.StartsWith("Nothing was written.", StringComparison.Ordinal) && bench.NothingWritten && !bench.Pin.IsPinned &&
+                bench.Helper.Commands.SequenceEqual(new[] { "list", "identify" }),
+                "an 8 MB PSRAM board is named as unsupported (helper refuses " + helperRefuses + "): " + r8.Heading + " " + string.Join(",", bench.Helper.Commands));
+        }
         foreach (var (command, timeLimit) in new[] { ("identify", false), ("identify", true), ("digests", false), ("digests", true) })
         {
             using var bench = new Bench();

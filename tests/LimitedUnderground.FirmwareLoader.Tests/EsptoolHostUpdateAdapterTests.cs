@@ -17,6 +17,7 @@ internal static class EsptoolHostUpdateAdapterTests
         ("L7 writer boot without the self-check is not healthy", BootWithoutSelfCheck),
         ("L7 writer refuses a replaced selection without a command", RefusesReplacedSelection),
         ("L7 writer refuses a helper refusal and a wrong chip", RefusesHelperRefusal),
+        ("I-234 an ESP32-S3R8 or an unreported PSRAM size is not a supported board", RefusesOtherPsram),
         ("L7 flash helper output must be exactly one JSON object line", HelperOutputIsOneLine),
         ("L7 flash helper runner refuses files that do not match their pins", RunnerRefusesUnpinnedFiles),
         ("L7 engine verification compares the chip MD5 with the admitted image", EngineComparesMd5),
@@ -46,6 +47,9 @@ internal static class EsptoolHostUpdateAdapterTests
         internal readonly byte[] Flash = new byte[EsptoolHostUpdateAdapter.FlashSize];
         internal readonly List<string> Commands = new();
         internal string Chip = "ESP32-S3";
+        // I-234: the built-in PSRAM the helper reports (null: an older helper that does not report it).
+        internal string? Psram = "2MB";
+        internal bool NotSupported;
         internal bool Healthy = true;
         internal bool CorruptWrite;
         internal bool TouchNvsOnWrite;
@@ -99,12 +103,13 @@ internal static class EsptoolHostUpdateAdapterTests
             }
             string echo = EchoMac ?? Mac;
             if (Refuse) reply = new { ok = false, error = "refused" };
+            else if (NotSupported && arguments[0] != "list") reply = new { ok = false, board_not_supported = true, error = "not the supported board: PSRAM code 1" };
             else switch (arguments[0])
             {
                 case "list":
                     reply = new { ok = true, ports = Ports.Select(p => new { port = p.Port, vid = p.Vid, pid = p.Pid, serial = "x" }).ToArray() };
                     break;
-                case "identify": reply = new { ok = true, chip = Chip, mac = Mac, flash = "16MB" }; break;
+                case "identify": reply = new { ok = true, chip = Chip, mac = Mac, psram = Psram, flash = "16MB" }; break;
                 case "digests":
                     reply = new { ok = true, spans = Arg("--spans").Split(',').Select(s =>
                     {
@@ -236,6 +241,32 @@ internal static class EsptoolHostUpdateAdapterTests
         var (board, boardAdapter, selection) = Board();
         board.Refuse = true;
         Throws(() => Wait(boardAdapter.WriteAsync(selection, 0x10000, Image(), 65536, CancellationToken.None)), "helper refusal");
+    }
+
+    // I-234: an ESP32-S3R8 Heltec V4 (8 MB PSRAM) uses GPIO33-37 for PSRAM and the V4 firmware drives
+    // GPIO36. The helper refuses it itself; the Loader also refuses any identify reply that does not
+    // name the 2 MB PSRAM, so an older helper that does not report it fails closed.
+    private static void RefusesOtherPsram()
+    {
+        foreach (var psram in new[] { "8MB", "4MB", "16MB", "0MB", "2mb", "", null })
+        {
+            var helper = new FakeHelper { Psram = psram };
+            var adapter = new EsptoolHostUpdateAdapter(helper, EsptoolAdapterLimits.Bench);
+            ThrowsUnsupported(() => Wait(adapter.SelectAsync("COM10", CancellationToken.None)), "PSRAM " + (psram ?? "not reported"));
+            Require(adapter.CurrentSelection is null && helper.Commands.SequenceEqual(new[] { "identify" }), "nothing selected, nothing else sent");
+        }
+        var refused = new FakeHelper { NotSupported = true };
+        var refusing = new EsptoolHostUpdateAdapter(refused, EsptoolAdapterLimits.Bench);
+        ThrowsUnsupported(() => Wait(refusing.SelectAsync("COM10", CancellationToken.None)), "helper board_not_supported reply");
+        Require(refusing.CurrentSelection is null, "nothing selected after the helper's refusal");
+    }
+
+    private static void ThrowsUnsupported(Action action, string what)
+    {
+        try { action(); }
+        catch (UnsupportedBoardException) { return; }
+        catch (Exception ex) { throw new InvalidOperationException("L7 writer: expected not supported for " + what + ", got " + ex.GetType().Name); }
+        throw new InvalidOperationException("L7 writer: expected not supported for " + what);
     }
 
     private static void HelperOutputIsOneLine()

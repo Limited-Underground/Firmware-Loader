@@ -46,7 +46,7 @@ Success requires **Update verified**. The summary says **Installed Limited Under
 | **Flash tool unavailable** or **Recovery storage unavailable** | Email admin@limitedunderground.com with the message shown, so the package or installation can be checked. |
 | **No board found** | Check the assigned board's data cable, then choose the signed release again. Email admin@limitedunderground.com if it is still missing. |
 | **More than one board connected** | Keep only the assigned board connected, then choose the signed release again. |
-| **Board not supported** | The connected device is not a Heltec V4 board. Connect only your assigned MeshTrail board, then choose the signed release again. |
+| **Board not supported** | The connected device is not a supported Heltec V4 board (for example another Espressif board, or the Heltec V4 version with 8 MB PSRAM). Connect only your assigned MeshTrail board, then choose the signed release again. |
 | **Board did not return after restart** | Windows could not confirm the same board on the original USB port. Check the cable and wait for your assigned board to reappear. If it stays missing, email admin@limitedunderground.com. |
 | **Board did not respond** | Check the data cable, close other programs that might use the board, then choose the signed release again. Email admin@limitedunderground.com if it happens again. |
 | **Board not approved**, a release refusal, or unexpected board details | Stop and email the visible message to admin@limitedunderground.com. Keep the assigned files together. |

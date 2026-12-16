@@ -36,6 +36,9 @@ class Board:
         self.write_error = None
         self.digest_error = False
         self.reset_error = False
+        self.chip = "ESP32-S3"
+        self.psram = 2  # esptool get_psram_cap(): 2 = 2 MB (ESP32-S3R2, the Heltec V4), 1 = 8 MB
+        self.flash = "16MB"
 
 
 BOARD = Board()
@@ -58,10 +61,13 @@ class FakePort:
 
 
 class FakeEsp:
-    CHIP_NAME = "ESP32-S3"
-
     def __init__(self):
         self._port = FakePort()
+        self.CHIP_NAME = BOARD.chip
+
+    def get_psram_cap(self):
+        BOARD.log.append("psram")
+        return BOARD.psram
 
     def read_mac(self):
         BOARD.log.append("read_mac")
@@ -89,7 +95,7 @@ def install_fakes():
     cmds = types.ModuleType("esptool.cmds")
     cmds.detect_chip = lambda port, connect_mode, connect_attempts: (BOARD.log.append("connect"), FakeEsp())[1]
     cmds.attach_flash = lambda esp: None
-    cmds.detect_flash_size = lambda esp: "16MB"
+    cmds.detect_flash_size = lambda esp: BOARD.flash
     cmds.flash_size_bytes = lambda size: 16 * 1024 * 1024
     def write_flash(esp, items, **kw):
         if BOARD.write_error is not None:
@@ -255,9 +261,33 @@ def main():
         # identify needs no approved MAC: it is how the board is chosen.
         BOARD.reset_to(OTHER)
         code, reply = run(helper, ["identify", "--port", "COMX"])
-        assert code == 0 and reply["mac"] == OTHER, reply
+        assert code == 0 and reply["mac"] == OTHER and reply["psram"] == "2MB", reply
         assert BOARD.log[-5:] == ["reset", "close", "list", "list", "list"], BOARD.log
+        assert BOARD.log.index("psram") < BOARD.log.index("run_stub"), BOARD.log
         passed += 1
+
+        # I-234: only the Heltec V4's ESP32-S3R2 (2 MB PSRAM) and 16 MB flash are accepted. An
+        # ESP32-S3R8 (8 MB), a chip with no or other PSRAM, other flash or another chip is refused
+        # with board_not_supported before the stub runs, and nothing is read, written or watched.
+        unsupported = [("psram", 1), ("psram", 0), ("psram", 3), ("psram", 4), ("flash", "8MB"), ("chip", "ESP32-C3")]
+        for field, value in unsupported:
+            for name, argv in [("identify", ["identify", "--port", "COMX"])] + \
+                    [(n, a + ["--mac", APPROVED]) for n, a in steps.items()]:
+                BOARD.reset_to(APPROVED)
+                setattr(BOARD, field, value)
+                helper.time = FakeClock()
+                code, reply = run(helper, argv)
+                assert code == 1 and reply.get("board_not_supported") is True and not reply["ok"], (field, value, name, reply)
+                assert "board_changed" not in reply and "port_return_timeout" not in reply, (field, value, name, reply)
+                for never in ("md5", "write_flash", "watch", "list"):
+                    assert never not in BOARD.log, (field, value, name, BOARD.log)
+                if field != "flash":
+                    assert "run_stub" not in BOARD.log, (field, value, name, BOARD.log)
+                # Only the identify inspection, which the person agreed to, restarts the board it
+                # interrupted; a different chip is never sent a reset.
+                restarted = name == "identify" and field != "chip"
+                assert BOARD.log[-1] == "close" and BOARD.log.count("reset") == (1 if restarted else 0), (field, value, name, BOARD.log)
+                passed += 1
 
         # Only inspection digests may restart the app. A read failure still cleans up,
         # a reset failure stops the attempt, and a swapped board gets no cleanup command.
