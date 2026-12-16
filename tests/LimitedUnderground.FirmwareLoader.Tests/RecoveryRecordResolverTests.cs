@@ -20,6 +20,7 @@ internal static class RecoveryRecordResolverTests
         ("I-398 resolve: with two approved boards (or none) on the PC it refuses before any board command", OnlyOneApprovedBoard),
         ("I-398 resolve: command line refuses without elevation or with wrong arguments, and never ends without a code", CommandLineGate),
         ("I-398 resolve: only the exact argument shapes leave the window path", ArgumentRouting),
+        ("I-398 resolve: an elevated administrator may read the tester assignment for this command only (bench r2 S5)", AdministratorReadsAssignment),
     };
 
     private static void TailCorruptionKeeps()
@@ -71,6 +72,27 @@ internal static class RecoveryRecordResolverTests
         Require(LoaderCommandLine.ModeFor(new[] { RecoveryRecordResolver.Argument, "r", "a" }) == LoaderStartMode.ResolveRecoveryRecord, "resolve");
         Require(LoaderCommandLine.ModeFor(new[] { RecoveryRecordResolver.Argument }) == LoaderStartMode.ResolveRecoveryRecord, "resolve with too few arguments still exits with a code (29)");
         Require(LoaderCommandLine.ModeFor(new[] { "x", RecoveryRecordResolver.Argument }) == LoaderStartMode.Window, "only as the first argument");
+    }
+
+    // Bench r2 S5 (2026-12-16): the command runs as an elevated administrator, but the assignment
+    // reader allowed only SYSTEM, so on every tester PC the command stopped with exit 22.
+    private static void AdministratorReadsAssignment()
+    {
+        Require(MachineRecoveryStorePolicy.MayOpenDailyAssignment(true, false, false), "SYSTEM (the worker) may open it");
+        Require(!MachineRecoveryStorePolicy.MayOpenDailyAssignment(false, true, false), "an administrator may not by default");
+        Require(MachineRecoveryStorePolicy.MayOpenDailyAssignment(false, true, true), "an elevated administrator may, for the resolve command's read");
+        Require(!MachineRecoveryStorePolicy.MayOpenDailyAssignment(false, false, true), "a standard user may not");
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "src", "LimitedUnderground.FirmwareLoader", "RecoveryRecordResolver.cs")))
+            dir = Path.GetDirectoryName(dir);
+        Require(dir is not null, "source found");
+        var source = File.ReadAllText(Path.Combine(dir!, "src", "LimitedUnderground.FirmwareLoader", "RecoveryRecordResolver.cs"));
+        Require(source.Contains("OpenDailyAssignment(out var file, out _, administratorRead: true)", StringComparison.Ordinal), "the resolve command asks for the administrator read");
+        Require(source.Contains("{ return 42; }", StringComparison.Ordinal), "an unreadable assignment has its own exit code");
+        var others = Directory.EnumerateFiles(Path.Combine(dir!, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(p => !p.EndsWith("RecoveryRecordResolver.cs", StringComparison.Ordinal))
+            .Where(p => File.ReadAllText(p).Contains("administratorRead: true", StringComparison.Ordinal)).ToArray();
+        Require(others.Length == 0, "no other caller asks for the administrator read");
     }
 
     private static void Require(bool ok, string what) { if (!ok) throw new InvalidOperationException("I-398 resolve: " + what); }

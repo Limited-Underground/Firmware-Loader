@@ -72,9 +72,15 @@ internal static class MachineRecoveryStorePolicy
     internal static bool HasPendingDailyAssignment() =>
         Directory.EnumerateFileSystemEntries(DailyRoot, "assignment.pending.json").Any();
 
-    internal static IDisposable OpenDailyAssignment(out FileStream assignment, out ProductionAdmissionState admission)
+    // The daily worker opens the assignment as SYSTEM. The administrator's resolve command (I-398) only
+    // reads its board list, so it may open it as an elevated administrator too; nothing else may.
+    internal static bool MayOpenDailyAssignment(bool localSystem, bool elevatedAdministrator, bool administratorRead) =>
+        localSystem || (administratorRead && elevatedAdministrator);
+
+    internal static IDisposable OpenDailyAssignment(out FileStream assignment, out ProductionAdmissionState admission, bool administratorRead = false)
     {
-        if (!IsLocalSystem()) throw new UnauthorizedAccessException("machine-store-unavailable");
+        if (!MayOpenDailyAssignment(IsLocalSystem(), administratorRead && IsElevatedAdministrator(), administratorRead))
+            throw new UnauthorizedAccessException("machine-store-unavailable");
         var machine = Acquire();
         var handles = new List<SafeFileHandle>();
         FileStream? opened = null;

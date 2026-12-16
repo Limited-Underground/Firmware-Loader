@@ -183,9 +183,12 @@ internal static class RecoveryRecordResolver
         string helper = Path.Combine(AppContext.BaseDirectory, "flash-helper", "lu_flash_helper.py");
         if (runtime is null || !ProcessFlashHelperRunner.FileMatches(helper, BenchFlash.HelperSha256)) return 21;
         var board = BenchFlash.CreateBoard(new ProcessFlashHelperRunner(runtime.CreateHelperInstall(helper)));
+        IReadOnlyCollection<string> approved;
+        try { approved = ApprovedBoards(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return 42; }
         var store = MachineRecoveryStorePolicy.Open();
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        var result = await ResolveAsync(store, board, ApprovedBoards(), releases, ReleaseTrustAnchor.PublicKeySpki(),
+        var result = await ResolveAsync(store, board, approved, releases, ReleaseTrustAnchor.PublicKeySpki(),
             Path.GetFullPath(args[1]), DateTimeOffset.UtcNow, limit.Token).ConfigureAwait(false);
         return result.Code;
     }
@@ -196,7 +199,7 @@ internal static class RecoveryRecordResolver
         var approved = new HashSet<string>(StringComparer.Ordinal);
         if (MachineRecoveryStorePolicy.HasDailyState)
         {
-            using var setup = MachineRecoveryStorePolicy.OpenDailyAssignment(out var file, out _);
+            using var setup = MachineRecoveryStorePolicy.OpenDailyAssignment(out var file, out _, administratorRead: true);
             if (file.Length is > 0 and <= 32768)
             {
                 var bytes = new byte[(int)file.Length];
