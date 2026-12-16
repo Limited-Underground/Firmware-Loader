@@ -317,7 +317,11 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
             HostUpdateState.Recovered => "The previous firmware is back. Save a support file and report the failed install. " + SupportContact,
             HostUpdateState.NoWriteStopped when uncertain || admissionStorageFailed || engine.UncertaintyMarkerRetained =>
                 "Stop here. Save a support file and contact support before another attempt. " + SupportContact,
-            HostUpdateState.NoWriteStopped when engine.BindingFault is HostBindingFault.DeviceDisconnected or HostBindingFault.DeviceChanged =>
+            HostUpdateState.NoWriteStopped when engine.Refusal == "prewrite-check" =>
+                "Nothing was written. Check that only the approved board is plugged in, then choose the signed release again.",
+            HostUpdateState.NoWriteStopped when engine.BindingFault is HostBindingFault.DeviceChanged =>
+                "Nothing was written. Connect only the approved board, choose it again and start again.",
+            HostUpdateState.NoWriteStopped when engine.BindingFault is HostBindingFault.DeviceDisconnected =>
                 "Nothing was written. Plug the board back in, choose it again and start again.",
             HostUpdateState.NoWriteStopped => "Nothing was written. Save a support file if this happens again. " + SupportContact,
             HostUpdateState.OutcomeUnknown when engine.Refusal == "board-changed" =>
@@ -388,6 +392,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
         "confirmation-consumed" => "That confirmation was already used.",
         "adapter-cancel-failure" => "Cancellation could not be confirmed cleanly.",
         "adapter-or-authority-failure" => "A required check failed unexpectedly.",
+        "prewrite-check" => "The board did not answer the last check before writing.",
         "board-changed" => BoardChanged,
         _ => FaultSentence(engine.BindingFault),
     };

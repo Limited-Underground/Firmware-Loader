@@ -115,7 +115,8 @@ internal static class HostInterruptionTests
         foreach (int scenario in new[] { 0, 1, 2 })
         {
             using var f = new Fixture();
-            if (scenario == 0) f.Adapter.AdmissionHook = () => f.Adapter.CurrentSelection = null; // refused at command admission
+            int admissions = 0; // admission 0 is the read-only pre-write check (I-398), 1 the write
+            if (scenario == 0) f.Adapter.AdmissionHook = () => { if (admissions++ == 1) f.Adapter.CurrentSelection = null; }; // refused at write admission
             if (scenario == 1) f.Adapter.Write = () => Task.FromException(new IOException("private device detail"));
             if (scenario == 2) f.Adapter.Write = () => { f.Adapter.CurrentSelection = null; return Task.CompletedTask; };
             Run(f.Engine);

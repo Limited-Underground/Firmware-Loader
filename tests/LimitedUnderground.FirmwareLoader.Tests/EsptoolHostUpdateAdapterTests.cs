@@ -25,7 +25,37 @@ internal static class EsptoolHostUpdateAdapterTests
         ("I-285 a board swapped on the same port is refused at each step and gets nothing", SwappedBoardRefusedAtEachStep),
         ("I-285 a reply from a different board is refused even if the helper accepted it", ReplyFromDifferentBoardRefused),
         ("I-285 a start-up log not attributed to the approved board is not healthy", BootNotAttributedIsNotHealthy),
+        ("I-398 a board gone before the first write fails in preparation and gets no write", VanishedBeforeWriteFailsInPreparation),
+        ("I-398 a write needs the exact preparation and uses it once", WriteNeedsExactPreparation),
     };
+
+    private static void VanishedBeforeWriteFailsInPreparation()
+    {
+        foreach (bool byTime in new[] { false, true })
+        {
+            var (helper, adapter, selection) = Board();
+            var before = (byte[])helper.Flash.Clone();
+            helper.FailCommand = "digests"; helper.FailByTimeLimit = byTime;
+            Throws(() => Wait(adapter.PrepareWriteAsync(selection, 0x10000, Image().Length, CancellationToken.None)), "preparation fails");
+            Require(helper.Commands.SequenceEqual(new[] { "identify", "digests" }), "only read-only commands were sent");
+            Require(helper.Flash.AsSpan().SequenceEqual(before) && helper.Boots == 0, "flash unchanged, no boot");
+            Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, Image(), 65536, CancellationToken.None)), "no write without a preparation");
+            Require(!helper.Commands.Contains("write"), "no write command");
+        }
+    }
+
+    private static void WriteNeedsExactPreparation()
+    {
+        var (helper, adapter, selection) = Board();
+        var image = Image();
+        Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None)), "unprepared");
+        Wait(adapter.PrepareWriteAsync(selection, 0x10000, image.Length - 4096, CancellationToken.None));
+        Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None)), "prepared for another length");
+        Wait(adapter.PrepareWriteAsync(selection, 0x10000, image.Length, CancellationToken.None));
+        Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+        Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None)), "preparation used once");
+        Require(helper.Commands.Count(c => c == "write") == 1, "one write");
+    }
 
     private static void Require(bool ok, string what)
     {
@@ -37,6 +67,13 @@ internal static class EsptoolHostUpdateAdapterTests
         try { action(); }
         catch (Exception) { return; }
         throw new InvalidOperationException("L7 writer: expected refusal: " + what);
+    }
+
+    // I-398: the engine always prepares (read-only checks) before it writes.
+    private static async Task PrepWrite(IHostUpdateAdapter adapter, HostSelection selection, uint offset, byte[] image, int chunk, CancellationToken cancellation)
+    {
+        await adapter.PrepareWriteAsync(selection, offset, image.Length, cancellation).ConfigureAwait(false);
+        await adapter.WriteAsync(selection, offset, image, chunk, cancellation).ConfigureAwait(false);
     }
 
     private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
@@ -173,7 +210,7 @@ internal static class EsptoolHostUpdateAdapterTests
         var (helper, adapter, selection) = Board();
         Require(selection.Adapter == EsptoolHostUpdateAdapter.AdapterName && selection.Target == "heltec_v4_bench", "selection facts");
         var image = Image();
-        Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+        Wait(PrepWrite(adapter, selection, 0x10000, image, 65536, CancellationToken.None));
         var check = Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
         Require(check.RegionMd5 == HostRegionCheck.Md5Hex(image) && check.ProtectedSpansMatch, "region and protected spans");
         var boot = Wait(adapter.BootAsync(selection, CancellationToken.None));
@@ -186,7 +223,7 @@ internal static class EsptoolHostUpdateAdapterTests
         foreach (var (offset, length) in new[] { (0x10000u, 4095), (0x10001u, 4096), (0x0u, 4096), (0x10000u, 0x4F1000) })
         {
             var (helper, adapter, selection) = Board();
-            Throws(() => Wait(adapter.WriteAsync(selection, offset, new byte[length], 65536, CancellationToken.None)), "bad shape");
+            Throws(() => Wait(PrepWrite(adapter, selection, offset, new byte[length], 65536, CancellationToken.None)), "bad shape");
             Require(helper.Commands.SequenceEqual(new[] { "identify" }), "no command before shape check");
         }
     }
@@ -195,7 +232,7 @@ internal static class EsptoolHostUpdateAdapterTests
     {
         var (helper, adapter, selection) = Board();
         helper.CorruptWrite = true;
-        Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, Image(), 65536, CancellationToken.None)), "md5 mismatch");
+        Throws(() => Wait(PrepWrite(adapter, selection, 0x10000, Image(), 65536, CancellationToken.None)), "md5 mismatch");
         Throws(() => Wait(adapter.ReadbackAsync(selection, 0x10000, Image().Length, CancellationToken.None)), "no verification after a failed write");
     }
 
@@ -204,7 +241,7 @@ internal static class EsptoolHostUpdateAdapterTests
         var (helper, adapter, selection) = Board();
         helper.TouchNvsOnWrite = true;
         var image = Image();
-        Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+        Wait(PrepWrite(adapter, selection, 0x10000, image, 65536, CancellationToken.None));
         var check = Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
         Require(check.RegionMd5 == HostRegionCheck.Md5Hex(image) && !check.ProtectedSpansMatch, "nvs change detected");
         Require(!Wait(adapter.BootAsync(selection, CancellationToken.None)).ProtectedStateMatches, "boot carries the protected result");
@@ -215,7 +252,7 @@ internal static class EsptoolHostUpdateAdapterTests
         var (helper, adapter, selection) = Board();
         helper.Healthy = false;
         var image = Image();
-        Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+        Wait(PrepWrite(adapter, selection, 0x10000, image, 65536, CancellationToken.None));
         Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
         var boot = Wait(adapter.BootAsync(selection, CancellationToken.None));
         Require(!boot.Healthy && boot.ImageDigest == "", "no identity without health");
@@ -225,10 +262,10 @@ internal static class EsptoolHostUpdateAdapterTests
     {
         var (helper, adapter, selection) = Board();
         var copy = selection with { };
-        Throws(() => Wait(adapter.WriteAsync(copy, 0x10000, Image(), 65536, CancellationToken.None)), "equal-looking copy");
+        Throws(() => Wait(PrepWrite(adapter, copy, 0x10000, Image(), 65536, CancellationToken.None)), "equal-looking copy");
         var newer = Wait(adapter.SelectAsync("COM10", CancellationToken.None));
         Require(newer.Generation > selection.Generation, "new generation");
-        Throws(() => Wait(adapter.WriteAsync(selection, 0x10000, Image(), 65536, CancellationToken.None)), "stale selection");
+        Throws(() => Wait(PrepWrite(adapter, selection, 0x10000, Image(), 65536, CancellationToken.None)), "stale selection");
         Require(helper.Commands.SequenceEqual(new[] { "identify", "identify" }), "no write command");
     }
 
@@ -240,7 +277,7 @@ internal static class EsptoolHostUpdateAdapterTests
         Require(adapter.CurrentSelection is null, "nothing selected");
         var (board, boardAdapter, selection) = Board();
         board.Refuse = true;
-        Throws(() => Wait(boardAdapter.WriteAsync(selection, 0x10000, Image(), 65536, CancellationToken.None)), "helper refusal");
+        Throws(() => Wait(PrepWrite(boardAdapter, selection, 0x10000, Image(), 65536, CancellationToken.None)), "helper refusal");
     }
 
     // I-234: an ESP32-S3R8 Heltec V4 (8 MB PSRAM) uses GPIO33-37 for PSRAM and the V4 firmware drives
@@ -307,7 +344,7 @@ internal static class EsptoolHostUpdateAdapterTests
     {
         var (helper, adapter, selection) = Board();
         var image = Image();
-        Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+        Wait(PrepWrite(adapter, selection, 0x10000, image, 65536, CancellationToken.None));
         Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
         Wait(adapter.BootAsync(selection, CancellationToken.None));
         Require(adapter.MacOf(selection) == FakeHelper.ApprovedMac, "selection holds the approved MAC");
@@ -334,7 +371,7 @@ internal static class EsptoolHostUpdateAdapterTests
                 if (step == "checksum") Wait(adapter.ReadChecksumsAsync(selection, (0, 0x8000), (0x10000, 4096), CancellationToken.None));
                 else
                 {
-                    Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+                    Wait(PrepWrite(adapter, selection, 0x10000, image, 65536, CancellationToken.None));
                     Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
                     Wait(adapter.BootAsync(selection, CancellationToken.None));
                 }
@@ -360,7 +397,7 @@ internal static class EsptoolHostUpdateAdapterTests
             var (helper, adapter, selection) = Board();
             helper.BootMac = other;
             var image = Image();
-            Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
+            Wait(PrepWrite(adapter, selection, 0x10000, image, 65536, CancellationToken.None));
             Wait(adapter.ReadbackAsync(selection, 0x10000, image.Length, CancellationToken.None));
             var boot = Wait(adapter.BootAsync(selection, CancellationToken.None));
             Require(!boot.Healthy && boot.ImageDigest == "", "start-up log of '" + other + "' is not the approved board's");
@@ -373,7 +410,7 @@ internal static class EsptoolHostUpdateAdapterTests
         var before = (byte[])helper.Flash.Clone();
         helper.EchoMac = FakeHelper.OtherMac;
         bool refused = false;
-        try { Wait(adapter.WriteAsync(selection, 0x10000, Image(), 65536, CancellationToken.None)); }
+        try { Wait(PrepWrite(adapter, selection, 0x10000, Image(), 65536, CancellationToken.None)); }
         catch (HostBoardChangedException) { refused = true; }
         Require(refused && adapter.CurrentSelection is null, "reply naming another board ends the selection");
         Require(helper.Commands.SequenceEqual(new[] { "identify", "digests" }) && helper.Flash.AsSpan().SequenceEqual(before), "no write");
