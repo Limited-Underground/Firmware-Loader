@@ -13,6 +13,13 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args is [RecoveryRecordResolver.Argument, ..])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(await RecoveryRecordResolver.RunAsync(e.Args));
+            return;
+        }
+
         if (e.Args is [DailyLoaderWorker.Argument])
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

@@ -66,6 +66,7 @@ var tests = new (string Name, Action Run)[]
 .Concat(DailyLoaderClientTests.All)
 .Concat(DailyLoaderPipeTests.All)
 .Concat(HostOperationStoreTests.All)
+.Concat(RecoveryRecordResolverTests.All)
 .Concat(RestrictedTokenStoreTests.All)
 .Concat(MachineRecoveryStorePolicyTests.All)
 .Concat(HostPreservationPlanTests.All)
