@@ -41,6 +41,7 @@ internal static class HostUpdateEngineTests
         ("I-398 board unplugged after Confirm and before the first write stops with nothing written", UnpluggedBeforeFirstWrite),
         ("I-398 pre-write check past its time limit or finding another board stops with nothing written", PrepareTimeoutOrSwap),
         ("I-398 a pre-write failure never clears an earlier unresolved record", PrepareKeepsEarlierUncertainty),
+        ("I-398 a pre-write failure in recovery leaves the durable record byte for byte", PrepareKeepsDurableRecordBytes),
         ("I-398 a failure after the first write command still blocks as outcome unknown", FailureAfterFirstWriteBlocks),
     };
     private static void UnpluggedBeforeFirstWrite()
@@ -88,6 +89,27 @@ internal static class HostUpdateEngineTests
         engine.RunAsync(engine.Confirm()).GetAwaiter().GetResult();
         Require(engine.State == HostUpdateState.RecoveryReview && f.Adapter.Writes == 0, "recovery review stays");
         Require(f.Journal.HasUnresolvedOperation, "earlier unresolved record kept");
+    }
+    private static void PrepareKeepsDurableRecordBytes()
+    {
+        using var f = new Fixture();
+        string root = Path.Combine(Path.GetTempPath(), "LUF.HostStore.Tests." + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = HostOperationStore.CreateIsolatedTestStore(root);
+            using (var first = store.TryAcquire()) Require(first is not null && store.MarkUncertain(f.Manifest.ImageDigest), "earlier durable record");
+            string journal = Path.Combine(root, HostOperationStore.JournalName);
+            var before = File.ReadAllBytes(journal);
+            var durable = new HostOperationStore(root);
+            var engine = f.NewEngine(recovery: true, lease: durable, journal: durable);
+            Require(engine.Select(f.Selection), "recovery selection");
+            f.Adapter.Prepare = () => Task.FromException(new IOException("gone"));
+            engine.RunAsync(engine.Confirm()).GetAwaiter().GetResult();
+            Require(engine.State == HostUpdateState.RecoveryReview && f.Adapter.Writes == 0, "recovery review, no write");
+            Require(File.ReadAllBytes(journal).AsSpan().SequenceEqual(before), "durable record unchanged byte for byte");
+            Require(!engine.UncertaintyMarkerReleased && !engine.UncertaintyMarkerRetained, "no marker written or withdrawn");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
     private static void FailureAfterFirstWriteBlocks()
     {
@@ -349,8 +371,9 @@ internal static class HostUpdateEngineTests
             Engine = NewEngine(); if (select) Require(Engine.Select(Selection), "valid host selection");
         }
         internal HostAdmittedRelease Admit() => HostReleaseAdmission.Admit(Manifest, Image, Signature, Key.ExportSubjectPublicKeyInfo(), Policy, Now, out var reason) ?? throw new InvalidOperationException(reason);
-        internal HostUpdateEngine NewEngine(bool recovery = false, HostAdapterProfile? profile = null, LoaderSessionController? controller = null, HostAdmittedRelease? release = null) =>
-            new(controller ?? Controller, Context, Inspection, () => CurrentInspection, release ?? Admit(), Policy, () => CurrentPolicy, Adapter, Lease, Journal, () => Now, profile ?? Profile, recovery);
+        internal HostUpdateEngine NewEngine(bool recovery = false, HostAdapterProfile? profile = null, LoaderSessionController? controller = null, HostAdmittedRelease? release = null,
+            IHostOperationLease? lease = null, IHostUncertaintyJournal? journal = null) =>
+            new(controller ?? Controller, Context, Inspection, () => CurrentInspection, release ?? Admit(), Policy, () => CurrentPolicy, Adapter, lease ?? Lease, journal ?? Journal, () => Now, profile ?? Profile, recovery);
         public void Dispose() => Controller.Dispose();
     }
     internal sealed class FakeAdapter : IHostUpdateAdapter
