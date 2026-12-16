@@ -10,6 +10,7 @@ internal static class DailyLoaderClientTests
     internal static IReadOnlyList<(string Name, Action Run)> All { get; } = new (string, Action)[]
     {
         ("daily worker client waits for a slow first reply after a quick endpoint", SlowFirstReply),
+        ("daily worker client refuses an unversioned or incompatible worker before checking a board", VersionMismatch),
         ("daily worker client bounds the first reply", FirstReplyBounded),
         ("daily worker client bounds a missing endpoint and a refused task start", MissingEndpoint),
         ("daily worker client names a worker that closes before replying", ClosedBeforeReply),
@@ -18,7 +19,25 @@ internal static class DailyLoaderClientTests
         ("daily worker exit codes name each stage distinctly", WorkerStageCodes),
     };
 
-    private static readonly QualificationOperationStatus Hello = new("Ready", "Choose the signed release.", "", false, false);
+    private static void VersionMismatch()
+    {
+        // The pre-consent worker sent a status object instead of a protocol version.
+        var legacy = new QualificationOperationStatus("Ready", "Choose the signed release.", "", false, false);
+        var result = Run(TimeSpan.Zero, false, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), out _,
+            (server, token) => DailyLoaderProtocol.WriteStatusAsync(server, legacy, token));
+        Require(!result.Connected && result.Reference == DailyLoaderClient.VersionMismatch,
+            $"an unversioned worker was accepted or misreported ({result.Reference})");
+
+        var future = Run(TimeSpan.Zero, false, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), out _,
+            async (server, token) =>
+            {
+                byte[] bytes = "{\"ProtocolVersion\":99}"u8.ToArray();
+                await server.WriteAsync(BitConverter.GetBytes(bytes.Length), token);
+                await server.WriteAsync(bytes, token);
+            });
+        Require(!future.Connected && future.Reference == DailyLoaderClient.VersionMismatch,
+            $"an incompatible worker was accepted or misreported ({future.Reference})");
+    }
 
     private static void SlowFirstReply()
     {
@@ -89,7 +108,7 @@ internal static class DailyLoaderClientTests
     }
 
     private static (bool Connected, string Reference) Run(TimeSpan replyDelay, bool closeInstead, TimeSpan endpointLimit,
-        TimeSpan firstReplyLimit, out TimeSpan elapsed)
+        TimeSpan firstReplyLimit, out TimeSpan elapsed, Func<NamedPipeServerStream, CancellationToken, Task>? sendHello = null)
     {
         string name = "LimitedUnderground.FirmwareLoader.Tests." + Guid.NewGuid().ToString("N");
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
@@ -100,7 +119,8 @@ internal static class DailyLoaderClientTests
             if (await DailyLoaderProtocol.ReadRequestAsync(server, stop.Token) != DailyLoaderRequest.Connect) return;
             await Task.Delay(replyDelay, stop.Token);
             if (closeInstead) { server.Disconnect(); return; }
-            await DailyLoaderProtocol.WriteStatusAsync(server, Hello, stop.Token);
+            if (sendHello is null) await DailyLoaderProtocol.WriteHelloAsync(server, stop.Token);
+            else await sendHello(server, stop.Token);
         });
         NamedPipeClientStream? Connect()
         {

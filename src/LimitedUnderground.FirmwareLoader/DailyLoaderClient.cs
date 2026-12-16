@@ -31,6 +31,8 @@ internal sealed class DailyLoaderClient(NamedPipeClientStream pipe) : IAsyncDisp
     //   R1           the worker did not reply in time
     //   R2           the worker closed the connection before replying
     //   R3           the worker's reply was unreadable
+    //   R4           the worker uses a different or unversioned protocol
+    internal const string VersionMismatch = "R4";
     internal sealed record ConnectResult(DailyLoaderClient? Client, string Reference);
 
     internal static Task<ConnectResult> ConnectAsync(CancellationToken cancellation) =>
@@ -60,11 +62,15 @@ internal sealed class DailyLoaderClient(NamedPipeClientStream pipe) : IAsyncDisp
             using var reply = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             reply.CancelAfter(firstReplyLimit);
             await DailyLoaderProtocol.WriteRequestAsync(transport, DailyLoaderRequest.Connect, reply.Token).ConfigureAwait(true);
-            await DailyLoaderProtocol.ReadStatusAsync(transport, reply.Token).ConfigureAwait(true);
+            if (!await DailyLoaderProtocol.ReadCompatibleHelloAsync(transport, reply.Token).ConfigureAwait(true))
+            {
+                await transport.DisposeAsync().ConfigureAwait(true);
+                return new(null, VersionMismatch);
+            }
             return new(new DailyLoaderClient(transport), "");
         }
         catch (Exception ex) when (ex is OperationCanceledException && !cancellation.IsCancellationRequested ||
-            ex is IOException or JsonException or Win32Exception or UnauthorizedAccessException)
+            ex is IOException or InvalidDataException or JsonException or Win32Exception or UnauthorizedAccessException)
         {
             await transport.DisposeAsync().ConfigureAwait(true);
             return new(null, ex switch
@@ -107,12 +113,14 @@ internal sealed class DailyLoaderClient(NamedPipeClientStream pipe) : IAsyncDisp
         }
     }
 
-    internal async Task<QualificationOperationStatus> PrepareAsync(QualificationReleaseFiles supplied, CancellationToken cancellation)
+    internal async Task<QualificationOperationStatus> CheckBoardAsync(
+        QualificationReleaseFiles supplied, BoardCheckConsent consent, CancellationToken cancellation)
     {
+        if (consent != BoardCheckConsent.Granted) throw new InvalidOperationException("board-check-declined");
         var files = supplied.Snapshot() ?? throw new InvalidDataException("worker-release");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromMinutes(11));
-        await DailyLoaderProtocol.WriteRequestAsync(pipe, DailyLoaderRequest.Prepare, deadline.Token).ConfigureAwait(true);
+        await DailyLoaderProtocol.WriteRequestAsync(pipe, DailyLoaderRequest.CheckBoard, deadline.Token).ConfigureAwait(true);
         await DailyLoaderProtocol.WriteReleaseAsync(pipe, files, deadline.Token).ConfigureAwait(true);
         return await DailyLoaderProtocol.ReadStatusAsync(pipe, deadline.Token).ConfigureAwait(true);
     }

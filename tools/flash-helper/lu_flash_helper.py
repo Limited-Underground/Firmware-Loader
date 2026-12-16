@@ -8,12 +8,13 @@
 # the whole chip and never changes flash mode, frequency or size.
 #
 #   list                                         passive: USB serial ports (no device I/O)
-#   identify --port P                            no write: chip, MAC, flash size
-#   digests  --port P --mac M --spans O:L[,...]  no write: chip MD5 of each span
+#   identify --port P                            inspect chip, MAC, PSRAM, flash size, then restart
+#   digests  --port P --mac M --spans O:L[,...] [--restart]  chip MD5 of each span
 #   write    --port P --mac M --offset O --file F  write one image, esptool MD5 check
 #   boot     --port P --mac M --seconds S        hard reset, then watch the start-up log
 #
-# Connecting restarts the board into its ROM download mode; identify and digests write nothing.
+# The Loader asks before inspection. Connecting interrupts the app and runs a RAM stub.
+# Only preparatory reads request a restart. Update digests must not boot an unverified image.
 # I-285: digests, write and boot take the MAC approved at selection (--mac) and check it on
 # this same connection before anything else; a different board gets nothing and the reply is
 # {"ok": false, "board_changed": true}. Their replies carry the MAC that answered.
@@ -21,6 +22,10 @@
 # serial number Windows reports for the port: the ESP32-S3's built-in USB serial reports its MAC
 # there. It is read before each reopen and again once the start-up lines are seen; a different
 # MAC stops with board_changed, a missing one leaves "boot_mac" empty (not attributed).
+# I-234: every connection also requires the ESP32-S3R2 (2 MB built-in PSRAM, read from the
+# PSRAM_CAP eFuse) and 16 MB flash of the Heltec V4. Any other chip, PSRAM size or flash size
+# is refused before the stub runs or anything is written: {"ok": false, "board_not_supported": true}.
+# An ESP32-S3R8 uses GPIO33-37 for PSRAM, and the V4 firmware drives GPIO36.
 import argparse
 import contextlib
 import json
@@ -31,7 +36,12 @@ import time
 REQUIRED_ESPTOOL = "5.3.1"
 REQUIRED_CHIP = "ESP32-S3"
 REQUIRED_FLASH = "16MB"
+# esptool 5.3.1 ESP32S3ROM.get_psram_cap(): 0 none, 1 = 8 MB, 2 = 2 MB, 3 = 16 MB, 4 = 4 MB.
+REQUIRED_PSRAM_CAP = 2
+REQUIRED_PSRAM = "2MB"
 SECTOR = 4096
+PORT_RETURN_SECONDS = 8
+PORT_POLL_SECONDS = 0.2
 BOOT_LOADED = "Loaded app from partition at offset 0x10000"
 BOOT_HEALTHY = "companion boot self-check PASS"
 # Trail PR #245: repeated after the self-check and with every heartbeat, so it survives a late port reopen.
@@ -42,6 +52,14 @@ MAC_FORM = re.compile(r"\A[0-9A-F]{2}(?::[0-9A-F]{2}){5}\Z")
 
 class BoardChanged(Exception):
     """A different board answered than the one approved at selection."""
+
+
+class PortReturnTimeout(Exception):
+    """Windows did not report the inspected board back on its original port."""
+
+
+class BoardNotSupported(Exception):
+    """The board answered, but its chip, built-in PSRAM or flash size is not the Heltec V4's."""
 
 
 def emit(obj):
@@ -66,7 +84,8 @@ def approved_mac(text):
     return text
 
 
-def connect(port, expected_mac=None):
+@contextlib.contextmanager
+def connect(port, expected_mac=None, *, restart=False):
     import esptool
     from esptool import cmds
     if esptool.__version__ != REQUIRED_ESPTOOL:
@@ -74,21 +93,29 @@ def connect(port, expected_mac=None):
     esp = cmds.detect_chip(port=port, connect_mode="default-reset", connect_attempts=1)
     try:
         if esp.CHIP_NAME != REQUIRED_CHIP:
-            raise RuntimeError("chip " + esp.CHIP_NAME)
+            raise BoardNotSupported("chip " + esp.CHIP_NAME)
         # I-285: bind this connection to the approved board before the stub, any read or any write.
         if expected_mac is not None and mac_of(esp) != expected_mac:
             raise BoardChanged()
-        esp = esp.run_stub()
-        cmds.attach_flash(esp)
-        size = cmds.detect_flash_size(esp)
-        if size != REQUIRED_FLASH:
-            raise RuntimeError("flash size " + str(size))
-        esp.flash_set_parameters(cmds.flash_size_bytes(size))
-        return esp
-    except BaseException:
-        # Any failure here (including a failed MAC read) releases the port; nothing was sent.
+        # Never reset a mismatched board on exit. Once the chip and any supplied MAC
+        # match, leave download mode on this same connection even if a probe fails.
+        try:
+            # I-234: an eFuse register read in the ROM loader, before the stub; nothing is changed.
+            psram = esp.get_psram_cap()
+            if psram != REQUIRED_PSRAM_CAP:
+                raise BoardNotSupported("PSRAM code " + str(psram))
+            esp = esp.run_stub()
+            cmds.attach_flash(esp)
+            size = cmds.detect_flash_size(esp)
+            if size != REQUIRED_FLASH:
+                raise BoardNotSupported("flash size " + str(size))
+            esp.flash_set_parameters(cmds.flash_size_bytes(size))
+            yield esp
+        finally:
+            if restart:
+                cmds.reset_chip(esp, "hard-reset")
+    finally:
         esp._port.close()
-        raise
 
 
 def port_mac(port):
@@ -110,6 +137,28 @@ def attributed(reported, mac):
     return reported == mac
 
 
+def wait_for_return(port, mac):
+    """Passively confirm the same USB identity after closing the reset connection."""
+    deadline = time.monotonic() + PORT_RETURN_SECONDS
+    matches = 0
+    # Windows can briefly list the old port, or finish re-enumerating between polls.
+    # Require three consecutive matches without insisting we observed disappearance.
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise PortReturnTimeout()
+        time.sleep(min(PORT_POLL_SECONDS, remaining))
+        if time.monotonic() >= deadline:
+            raise PortReturnTimeout()
+        try:
+            reported = port_mac(port)
+        except OSError:
+            reported = None
+        matches = matches + 1 if attributed(reported, mac) else 0
+        if matches == 3 and time.monotonic() < deadline:
+            return
+
+
 def cmd_list(_args):
     from serial.tools import list_ports
     ports = [{"port": p.device, "vid": p.vid, "pid": p.pid, "serial": p.serial_number or ""}
@@ -118,11 +167,10 @@ def cmd_list(_args):
 
 
 def cmd_identify(args):
-    esp = connect(args.port)
-    try:
-        return {"ok": True, "chip": esp.CHIP_NAME, "mac": mac_of(esp), "flash": REQUIRED_FLASH}
-    finally:
-        esp._port.close()
+    with connect(args.port, restart=True) as esp:
+        result = {"ok": True, "chip": esp.CHIP_NAME, "mac": mac_of(esp), "psram": REQUIRED_PSRAM, "flash": REQUIRED_FLASH}
+    wait_for_return(args.port, result["mac"])
+    return result
 
 
 def parse_spans(text):
@@ -141,12 +189,12 @@ def parse_spans(text):
 def cmd_digests(args):
     spans = parse_spans(args.spans)
     mac = approved_mac(args.mac)
-    esp = connect(args.port, mac)
-    try:
+    with connect(args.port, mac, restart=args.restart) as esp:
         out = [{"offset": o, "length": n, "md5": esp.flash_md5sum(o, n).upper()} for o, n in spans]
-        return {"ok": True, "spans": out, "mac": mac_of(esp)}
-    finally:
-        esp._port.close()
+        result = {"ok": True, "spans": out, "mac": mac_of(esp)}
+    if args.restart:
+        wait_for_return(args.port, mac)
+    return result
 
 
 def cmd_write(args):
@@ -159,15 +207,12 @@ def cmd_write(args):
     if offset % SECTOR or not image or len(image) % SECTOR:
         raise ValueError("image must be sector aligned and a whole number of sectors")
     expected = hashlib.md5(image).hexdigest().upper()
-    esp = connect(args.port, mac)
-    try:
+    with connect(args.port, mac) as esp:
         # write_flash erases only the sectors it writes and checks the chip's MD5 after writing;
         # it raises on a mismatch. Flash parameters are kept as they are.
         cmds.write_flash(esp, [(offset, image)], flash_freq="keep", flash_mode="keep", flash_size="keep")
         actual = esp.flash_md5sum(offset, len(image)).upper()
         return {"ok": actual == expected, "offset": offset, "length": len(image), "md5": actual, "mac": mac_of(esp)}
-    finally:
-        esp._port.close()
 
 
 def cmd_boot(args):
@@ -177,12 +222,9 @@ def cmd_boot(args):
     if not 1 <= seconds <= 120:
         raise ValueError("seconds")
     mac = approved_mac(args.mac)
-    esp = connect(args.port, mac)
-    try:
+    with connect(args.port, mac) as esp:
         answered = mac_of(esp)
         cmds.reset_chip(esp, "hard-reset")
-    finally:
-        esp._port.close()
     deadline = time.monotonic() + seconds
     loaded = healthy = False
     bound = True
@@ -224,6 +266,7 @@ def main(argv):
             p.add_argument("--mac", required=True)
         if name == "digests":
             p.add_argument("--spans", required=True)
+            p.add_argument("--restart", action="store_true")
         if name == "write":
             p.add_argument("--offset", required=True)
             p.add_argument("--file", required=True)
@@ -235,8 +278,12 @@ def main(argv):
     try:
         with contextlib.redirect_stdout(sys.stderr):
             result = handler(args)
+    except PortReturnTimeout:
+        result = {"ok": False, "port_return_timeout": True, "error": "board did not return after restart"}
     except BoardChanged:
         result = {"ok": False, "board_changed": True, "error": "a different board answered on this port"}
+    except BoardNotSupported as error:
+        result = {"ok": False, "board_not_supported": True, "error": "not the supported board: " + str(error)[:100]}
     except BaseException as error:  # esptool may raise FatalError or call sys.exit
         result = {"ok": False, "error": type(error).__name__ + ": " + str(error)[:300]}
     emit(result)

@@ -7,6 +7,7 @@ internal static class DailyLoaderProtocolTests
     internal static IReadOnlyList<(string Name, Action Run)> All { get; } = new (string, Action)[]
     {
         ("daily worker transport keeps release bytes and public status messages distinct", RoundTrip),
+        ("daily worker refuses the old prepare request without board consent", RefusesLegacyPrepare),
         ("daily worker transport rejects unbounded and truncated release frames", RefusesBadFrames),
     };
 
@@ -16,7 +17,7 @@ internal static class DailyLoaderProtocolTests
         var original = new QualificationReleaseFiles([1, 2], [3, 4], [5, 6, 7], [8, 9, 10, 11]);
         var approved = new QualificationOperationStatus("Ready", "Verify this selection.", "Release 7", false, true,
             "Assigned Heltec V4 board");
-        DailyLoaderProtocol.WriteRequestAsync(stream, DailyLoaderRequest.Prepare, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+        DailyLoaderProtocol.WriteRequestAsync(stream, DailyLoaderRequest.CheckBoard, CancellationToken.None).AsTask().GetAwaiter().GetResult();
         DailyLoaderProtocol.WriteReleaseAsync(stream, original, CancellationToken.None).GetAwaiter().GetResult();
         DailyLoaderProtocol.WriteStatusAsync(stream, approved, CancellationToken.None).GetAwaiter().GetResult();
 
@@ -24,10 +25,18 @@ internal static class DailyLoaderProtocolTests
         var request = DailyLoaderProtocol.ReadRequestAsync(stream, CancellationToken.None).GetAwaiter().GetResult();
         var actual = DailyLoaderProtocol.ReadReleaseAsync(stream, CancellationToken.None).GetAwaiter().GetResult();
         var status = DailyLoaderProtocol.ReadStatusAsync(stream, CancellationToken.None).GetAwaiter().GetResult();
-        Require(request == DailyLoaderRequest.Prepare && actual.Manifest.SequenceEqual(original.Manifest) &&
+        Require(request == DailyLoaderRequest.CheckBoard && actual.Manifest.SequenceEqual(original.Manifest) &&
             actual.Signature.SequenceEqual(original.Signature) && actual.Raw.SequenceEqual(original.Raw) &&
             actual.Padded.SequenceEqual(original.Padded) && status == approved &&
             stream.Position == stream.Length, "exact independent frame round trip");
+    }
+
+    private static void RefusesLegacyPrepare()
+    {
+        using var legacy = new MemoryStream(new byte[] { 2 });
+        try { _ = DailyLoaderProtocol.ReadRequestAsync(legacy, CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("Unconfirmed prepare command accepted");
     }
 
     private static void RefusesBadFrames()
