@@ -70,6 +70,8 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
     private HostUpdateEngine? engine;
     private LoaderDeviceChoice? selected;
     private bool confirmed, running, recovery, uncertain;
+    private volatile bool admissionStorageFailed;
+    internal void ReportAdmissionStorageFailure() => admissionStorageFailed = true;
     private int lastStage = -1;  // furthest install step seen while running (0 check .. 3 start)
     private long revision;
     private string heading = "Installation unavailable";
@@ -116,6 +118,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
     // The one tester support contact (D-213). Every message that sends a tester to the support file uses SupportContact.
     internal const string SupportEmail = "admin@limitedunderground.com";
     internal const string SupportAt = "support at " + SupportEmail;
+    internal const string AdmissionStorageMessage = "The Loader could not read or safely save this PC's release check history. Keep the existing files and contact " + SupportAt + " before trying again.";
     internal const string SupportContact = "Email the support file and a short description of what happened to " + SupportEmail + ".";
     internal static readonly string[] StepLabels = { "Check the board", "Write the firmware", "Verify the written bytes", "Check that it starts" };
     public IReadOnlyList<LoaderStep> Steps => BuildSteps();
@@ -134,7 +137,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
             _ => $"{(recovery ? "Put back" : "Install")} {LoaderProductCatalog.Trail.DisplayName}, release generation {engine.ReleaseManifest.Generation}, on the selected Heltec V4 board.",
         };
     public string NextStep => NextStepText();
-    public bool CanSaveSupportFile => engine is not null || uncertain;
+    public bool CanSaveSupportFile => engine is not null || uncertain || admissionStorageFailed;
     public bool IsBusy => running;
     public bool IsIndeterminate => running;
     public bool Confirmed { get => confirmed; set { confirmed = value && CanConfirm; Changed(); } }
@@ -158,7 +161,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
         lastStage = -1;
         if (running) uncertain = true;
         try { engine?.Cancel(); } catch (Exception) { uncertain = true; }
-        engine = null; running = false; confirmed = false;
+        engine = null; running = false; confirmed = false; admissionStorageFailed = false;
     }
     internal void Invalidate()
     {
@@ -182,6 +185,8 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
             { heading = "Recovery review required"; detail = "A previous attempt is unresolved. Review a separately admitted original before any recovery; do not retry the update."; }
             else Refresh();
         }
+        catch (Exception) when (admissionStorageFailed && !uncertain)
+        { engine = null; heading = "Preflight blocked"; detail = AdmissionStorageMessage + " Nothing was written."; }
         catch (Exception)
         { engine = null; heading = uncertain ? "Previous attempt outcome unknown" : "Preflight blocked"; detail = uncertain ? "This preflight failed, and an earlier attempt remains unresolved. Review the original and recovery requirements; do not retry automatically." : "The required device, file, authority or recovery checks are unavailable. No new operation was started."; }
     }
@@ -299,7 +304,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
     private string NextStepText()
     {
         if (engine is null)
-            return uncertain ? "Do not retry. Save a support file. " + SupportContact :
+            return uncertain || admissionStorageFailed ? "Do not retry. Save a support file. " + SupportContact :
                 Choices.Count == 0 ? "Connect one Heltec V4 board and open a signed release." : "Choose the board to install on.";
         return engine.State switch
         {
@@ -310,7 +315,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
                 "Keep the board plugged in until all four steps are done.",
             HostUpdateState.Verified => "Done. The board is running the new firmware; you can unplug it.",
             HostUpdateState.Recovered => "The previous firmware is back. Save a support file and report the failed install. " + SupportContact,
-            HostUpdateState.NoWriteStopped when uncertain || engine.UncertaintyMarkerRetained =>
+            HostUpdateState.NoWriteStopped when uncertain || admissionStorageFailed || engine.UncertaintyMarkerRetained =>
                 "Stop here. Save a support file and contact support before another attempt. " + SupportContact,
             HostUpdateState.NoWriteStopped when engine.BindingFault is HostBindingFault.DeviceDisconnected or HostBindingFault.DeviceChanged =>
                 "Nothing was written. Plug the board back in, choose it again and start again.",
@@ -359,7 +364,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
 
     // Fixed status text chosen from the engine's fixed refusal and binding-fault codes only.
     // No adapter, exception or device-identifying text can reach these strings.
-    private static (string Heading, string Detail) NoWriteStatus(HostUpdateEngine engine)
+    private (string Heading, string Detail) NoWriteStatus(HostUpdateEngine engine)
     {
         var fault = engine.BindingFault;
         string heading = !engine.AttemptStarted && fault == HostBindingFault.DeviceDisconnected ? "Device disconnected" :
@@ -371,6 +376,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
         string journal = engine.UncertaintyMarkerRetained
             ? " The safety journal could not confirm that it withdrew its record of this attempt, so another attempt may require recovery review."
             : "";
+        if (admissionStorageFailed) return (heading, AdmissionStorageMessage + " No update command was sent." + journal);
         return (heading, StopCause(engine) + " No update command was sent." + journal + " " + next);
     }
 
@@ -386,8 +392,9 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
         _ => FaultSentence(engine.BindingFault),
     };
 
-    private static string UnknownCause(HostUpdateEngine engine)
+    private string UnknownCause(HostUpdateEngine engine)
     {
+        if (admissionStorageFailed) return AdmissionStorageMessage;
         bool bindingChanged = engine.BindingFault is not (HostBindingFault.None or HostBindingFault.Cancelled);
         return engine.Refusal switch
         {

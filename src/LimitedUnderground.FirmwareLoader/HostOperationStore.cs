@@ -329,7 +329,7 @@ internal sealed class HostOperationStore : IHostOperationLease, IHostUncertainty
         var attributes = File.GetAttributes(path);
         if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0) throw new IOException();
     }
-    private static void CheckHandle(SafeFileHandle handle, string path)
+    internal static void CheckHandle(SafeFileHandle handle, string path)
     {
         var buffer = new StringBuilder(32768);
         uint length = GetFinalPathNameByHandle(handle, buffer, (uint)buffer.Capacity, 0);

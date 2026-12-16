@@ -8,7 +8,8 @@ internal static class ProductionUpdateComposition
         ProductionAdmittedRelease? production, HostPreservationPayloadBinding? binding,
         Func<HostAdmissionPolicy?>? currentPolicy, Func<ProductionCurrentState?>? currentState,
         ProductionAdmissionState? clockState, IHostUpdateAdapter? adapter, HostOperationStore? operationStore,
-        Func<long>? milliseconds, HostAdapterProfile? profile, out HostUpdateEngine? engine, bool recovery = false)
+        Func<long>? milliseconds, HostAdapterProfile? profile, out HostUpdateEngine? engine, bool recovery = false,
+        Action? admissionStorageFailed = null)
     {
         engine = null;
         if (production is null || binding is null || currentPolicy is null || currentState is null ||
@@ -31,7 +32,9 @@ internal static class ProductionUpdateComposition
                     now < 0 || now >= policy.ValidUntil ||
                     !ProductionReleaseAdmission.CurrentBindingsMatch(manifest, policy, observedState, now)) return null;
                 // A valid old result never overrides current persisted time/revision floors.
-                return clockState.TryAdvance(now, manifest.PolicyRevision) ? policy : null;
+                if (clockState.TryAdvance(now, manifest.PolicyRevision, out var refusal)) return policy;
+                if (refusal == ProductionAdmissionState.StorageFailure) admissionStorageFailed?.Invoke();
+                return null;
             }
             catch (Exception) { return null; }
         }
