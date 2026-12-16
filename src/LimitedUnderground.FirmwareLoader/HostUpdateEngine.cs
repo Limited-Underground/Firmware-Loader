@@ -28,10 +28,17 @@ internal interface IHostUpdateAdapter
     // never open, probe, reset or otherwise touch a device (on ESP32 USB-serial boards merely
     // opening a port can toggle DTR/RTS and reset the chip). The UI revalidates it about every
     // 100 ms while Ready, and the engine withdraws a no-write uncertainty marker only because
-    // nothing but the three selection-bound commands below can change device state.
+    // nothing but the three selection-bound commands below can change flash contents
+    // (PrepareWriteAsync may restart the chip to read it, but never writes).
     HostSelection? CurrentSelection { get; }
     // Implementations MUST atomically compare expected selection/connection identity
     // at command admission, before any effect. Rechecking after a command is insufficient.
+    // I-398: read-only checks an adapter needs before writing (for example the chip checksums of
+    // every span, kept as the baseline for ReadbackAsync). It MUST NOT write, erase or otherwise
+    // change flash: the engine runs it before the durable uncertainty marker, so a failure here is
+    // a no-write stop. WriteAsync must then send its first write command without further reads
+    // that could fail before the write starts. Adapters without such checks keep the default.
+    Task PrepareWriteAsync(HostSelection expected, uint offset, int length, CancellationToken cancellation) => Task.CompletedTask;
     Task WriteAsync(HostSelection expected, uint offset, byte[] image, int maximumChunk, CancellationToken cancellation);
     Task<HostRegionCheck> ReadbackAsync(HostSelection expected, uint offset, int length, CancellationToken cancellation);
     Task<HostBootResult> BootAsync(HostSelection expected, CancellationToken cancellation);
@@ -80,6 +87,7 @@ internal sealed class HostUpdateEngine
     private readonly TaskCompletionSource quiescence = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int started;
     private bool mutationPossible;
+    private bool preparing;
     private bool markerWritten;
     private bool completionClaimed;
     private long startTime;
@@ -252,6 +260,17 @@ internal sealed class HostUpdateEngine
             if (lease is null) { Stop("exclusive-owner"); return; }
             if (!CheckBinding()) { Stop("preflight-binding"); return; }
             startTime = lastTime = milliseconds();
+            // I-398: the adapter's read-only pre-write checks run before the marker. Nothing can
+            // have been written if they fail, time out or find another board, so those stop as
+            // no-write (the bound board vanishing after confirmation is the common case).
+            int prepareBudget = Remaining(profile.ReadMilliseconds);
+            long prepareStart = milliseconds();
+            preparing = true;
+            pending = Submit(() => adapter.PrepareWriteAsync(selection!, release.Manifest.Offset, release.Manifest.ImageLength, commandCancellation.Token));
+            await pending.WaitAsync(TimeSpan.FromMilliseconds(prepareBudget), commandCancellation.Token).ConfigureAwait(false);
+            CheckPhase(prepareStart, prepareBudget);
+            preparing = false;
+            if (!CheckBinding()) { Stop("preflight-binding"); return; }
             // Mark possible mutation durably BEFORE submitting anything. Failure stops without a command.
             if (!journal.MarkUncertain(recovery ? release.Manifest.ImageDigest : release.Manifest.RecoveryDigest))
             { Stop("uncertainty-marker"); return; }
@@ -302,7 +321,7 @@ internal sealed class HostUpdateEngine
         catch (OperationCanceledException) { Stop("cancelled"); }
         catch (TimeoutException) { Stop("deadline"); }
         catch (HostBoardChangedException) { BindingFault = HostBindingFault.DeviceChanged; Stop("board-changed"); }
-        catch (Exception) { Stop("adapter-or-authority-failure"); }
+        catch (Exception) { Stop(preparing ? "prewrite-check" : "adapter-or-authority-failure"); }
         finally
         {
             // Cancellation/timeout cannot free an adapter still doing work. Late completion

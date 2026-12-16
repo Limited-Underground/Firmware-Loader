@@ -45,6 +45,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
     private int writtenIndex = -1;
     private string? writtenSha256;
     private bool protectedMatched;
+    private (HostSelection Selection, uint Offset, int Length)? prepared;
 
     internal EsptoolHostUpdateAdapter(IFlashHelperRunner runner, EsptoolAdapterLimits limits, string? protectedImageDirectory = null)
     {
@@ -76,7 +77,7 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         lock (gate)
         {
             selection = new HostSelection(new EsptoolBoardIdentity(port, mac), ++generation, Target, Model, AdapterName);
-            spans = null; before = null; writtenIndex = -1; writtenSha256 = null; protectedMatched = false;
+            spans = null; before = null; writtenIndex = -1; writtenSha256 = null; protectedMatched = false; prepared = null;
             return selection;
         }
     }
@@ -95,13 +96,33 @@ internal sealed class EsptoolHostUpdateAdapter : IBenchBoard
         return list.ToArray();
     }
 
+    // I-398: the read-only baseline (chip MD5 of every span) is taken here, before the engine's
+    // uncertainty marker, so a board that vanished or changed after confirmation stops as no-write.
+    public async Task PrepareWriteAsync(HostSelection expected, uint offset, int length, CancellationToken cancellation)
+    {
+        var board = Expect(expected);
+        var layout = SpansFor(offset, length);
+        lock (gate) { spans = null; before = null; writtenIndex = -1; writtenSha256 = null; prepared = null; }
+        var original = await Digests(board, layout, cancellation).ConfigureAwait(false);
+        lock (gate)
+        {
+            if (!ReferenceEquals(selection, expected)) throw new InvalidOperationException("selection changed");
+            spans = layout; before = original; writtenIndex = Array.FindIndex(layout, s => s.Offset == offset);
+            prepared = (expected, offset, length);
+        }
+    }
+
     public async Task WriteAsync(HostSelection expected, uint offset, byte[] image, int maximumChunk, CancellationToken cancellation)
     {
         var board = Expect(expected);
         if (maximumChunk <= 0) throw new ArgumentOutOfRangeException(nameof(maximumChunk));
-        var layout = SpansFor(offset, image.Length);
-        var original = await Digests(board, layout, cancellation).ConfigureAwait(false);
-        lock (gate) { spans = layout; before = original; writtenIndex = Array.FindIndex(layout, s => s.Offset == offset); writtenSha256 = null; }
+        lock (gate)
+        {
+            // Only the exact prepared selection, offset and length may write; the baseline is consumed once.
+            if (prepared is not { } p || !ReferenceEquals(p.Selection, expected) || p.Offset != offset || p.Length != image.Length)
+                throw new InvalidOperationException("write not prepared");
+            prepared = null;
+        }
         string folder = protectedImageDirectory ?? Path.Combine(Path.GetTempPath(), "lu-loader-flash");
         if (protectedImageDirectory is null) Directory.CreateDirectory(folder);
         string file = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".bin");
