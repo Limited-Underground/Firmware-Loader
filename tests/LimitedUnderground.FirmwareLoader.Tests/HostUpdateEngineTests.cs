@@ -38,7 +38,87 @@ internal static class HostUpdateEngineTests
         ("review same-target substituted bytes generation length and new file refuse", ArtifactBinding),
         ("review selection replacement at atomic adapter admission refuses every command", CommandSelectionBinding),
         ("review cancellation before terminal claim wins and after claim cannot erase outcome", CompletionCancellation),
+        ("I-398 board unplugged after Confirm and before the first write stops with nothing written", UnpluggedBeforeFirstWrite),
+        ("I-398 pre-write check past its time limit or finding another board stops with nothing written", PrepareTimeoutOrSwap),
+        ("I-398 a pre-write failure never clears an earlier unresolved record", PrepareKeepsEarlierUncertainty),
+        ("I-398 a pre-write failure in recovery leaves the durable record byte for byte", PrepareKeepsDurableRecordBytes),
+        ("I-398 a failure after the first write command still blocks as outcome unknown", FailureAfterFirstWriteBlocks),
     };
+    private static void UnpluggedBeforeFirstWrite()
+    {
+        using var f = new Fixture(); bool markedBeforePrepare = false;
+        f.Journal.OnMarkUncertain = () => markedBeforePrepare = f.Adapter.Prepares == 0;
+        f.Adapter.Prepare = () => Task.FromException(new IOException("private port detail must not escape"));
+        Run(f.Engine);
+        State(f, HostUpdateState.NoWriteStopped);
+        Require(f.Engine.Refusal == "prewrite-check" && !f.Engine.WriteConfirmed && !f.Engine.BytesVerified, "no-write refusal");
+        Require(f.Adapter.Prepares == 1 && f.Adapter.Writes == 0 && f.Adapter.Reads == 0 && f.Adapter.Boots == 0, "no write, readback or boot");
+        Require(!f.Journal.HasUnresolvedOperation && f.Journal.Releases == 0 && !markedBeforePrepare, "no uncertainty marker was written");
+        Require(!f.Engine.UncertaintyMarkerRetained && !f.Lease.Held, "nothing retained");
+    }
+    private static void PrepareTimeoutOrSwap()
+    {
+        using (var f = new Fixture())
+        {
+            f.Adapter.Prepare = () => Task.FromException(new TimeoutException());
+            Run(f.Engine); State(f, HostUpdateState.NoWriteStopped);
+            Require(f.Engine.Refusal == "deadline" && f.Adapter.Writes == 0 && !f.Journal.HasUnresolvedOperation, "deadline is no-write");
+        }
+        using (var f = new Fixture())
+        {
+            f.Adapter.Prepare = () => Task.FromException(new HostBoardChangedException());
+            Run(f.Engine); State(f, HostUpdateState.NoWriteStopped);
+            Require(f.Engine.Refusal == "board-changed" && f.Engine.BindingFault == HostBindingFault.DeviceChanged, "another board is a no-write stop");
+            Require(f.Adapter.Writes == 0 && !f.Journal.HasUnresolvedOperation, "the other board got nothing");
+        }
+        using (var f = new Fixture())
+        {
+            var pending = new TaskCompletionSource(); f.Adapter.Prepare = () => pending.Task;
+            var run = f.Engine.RunAsync(f.Engine.Confirm()); f.Engine.Cancel(); run.GetAwaiter().GetResult();
+            State(f, HostUpdateState.NoWriteStopped);
+            Require(f.Lease.Held, "hung pre-write check keeps ownership until it ends"); pending.SetResult();
+            Require(SpinWait.SpinUntil(() => !f.Lease.Held, 1000) && f.Adapter.Writes == 0, "late pre-write result cannot write");
+        }
+    }
+    private static void PrepareKeepsEarlierUncertainty()
+    {
+        using var f = new Fixture();
+        Require(f.Journal.MarkUncertain(f.Manifest.ImageDigest), "earlier unresolved record");
+        var engine = f.NewEngine(recovery: true); Require(engine.Select(f.Selection), "recovery selection");
+        f.Adapter.Prepare = () => Task.FromException(new IOException("gone"));
+        engine.RunAsync(engine.Confirm()).GetAwaiter().GetResult();
+        Require(engine.State == HostUpdateState.RecoveryReview && f.Adapter.Writes == 0, "recovery review stays");
+        Require(f.Journal.HasUnresolvedOperation, "earlier unresolved record kept");
+    }
+    private static void PrepareKeepsDurableRecordBytes()
+    {
+        using var f = new Fixture();
+        string root = Path.Combine(Path.GetTempPath(), "LUF.HostStore.Tests." + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = HostOperationStore.CreateIsolatedTestStore(root);
+            using (var first = store.TryAcquire()) Require(first is not null && store.MarkUncertain(f.Manifest.ImageDigest), "earlier durable record");
+            string journal = Path.Combine(root, HostOperationStore.JournalName);
+            var before = File.ReadAllBytes(journal);
+            var durable = new HostOperationStore(root);
+            var engine = f.NewEngine(recovery: true, lease: durable, journal: durable);
+            Require(engine.Select(f.Selection), "recovery selection");
+            f.Adapter.Prepare = () => Task.FromException(new IOException("gone"));
+            engine.RunAsync(engine.Confirm()).GetAwaiter().GetResult();
+            Require(engine.State == HostUpdateState.RecoveryReview && f.Adapter.Writes == 0, "recovery review, no write");
+            Require(File.ReadAllBytes(journal).AsSpan().SequenceEqual(before), "durable record unchanged byte for byte");
+            Require(!engine.UncertaintyMarkerReleased && !engine.UncertaintyMarkerRetained, "no marker written or withdrawn");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+    private static void FailureAfterFirstWriteBlocks()
+    {
+        using var f = new Fixture();
+        f.Adapter.Write = () => Task.FromException(new IOException("cable pulled during the write"));
+        Run(f.Engine); Unknown(f);
+        Require(f.Adapter.Prepares == 1 && f.Adapter.Writes == 1 && f.Engine.Refusal == "adapter-or-authority-failure", "unknown after a write command");
+        Require(!f.Engine.UncertaintyMarkerReleased, "marker kept");
+    }
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     private static void Run(HostUpdateEngine engine, HostConfirmation? confirmation = null) => engine.RunAsync(confirmation ?? engine.Confirm()).GetAwaiter().GetResult();
     private static void State(Fixture f, HostUpdateState state) => Require(f.Engine.State == state, $"expected {state}, got {f.Engine.State}: {f.Engine.Refusal}");
@@ -215,15 +295,18 @@ internal static class HostUpdateEngineTests
     }
     private static void CommandSelectionBinding()
     {
-        foreach (int phase in new[] { 0, 1, 2 })
+        // Commands in order: 0 pre-write check (I-398), 1 write, 2 readback, 3 boot.
+        foreach (int phase in new[] { 0, 1, 2, 3 })
         {
             using var f = new Fixture(); int calls = 0;
             f.Adapter.AdmissionHook = () =>
             {
                 if (calls++ == phase) f.Adapter.CurrentSelection = f.Selection with { Identity = new object(), Generation = 2 };
             };
-            Run(f.Engine); Unknown(f);
-            Require(f.Adapter.Writes == (phase > 0 ? 1 : 0) && f.Adapter.Reads == (phase > 1 ? 1 : 0) &&
+            Run(f.Engine);
+            if (phase == 0) { State(f, HostUpdateState.NoWriteStopped); Require(!f.Journal.HasUnresolvedOperation, "replaced before any write: no record"); }
+            else Unknown(f);
+            Require(f.Adapter.Writes == (phase > 1 ? 1 : 0) && f.Adapter.Reads == (phase > 2 ? 1 : 0) &&
                 f.Adapter.Boots == 0, "replacement after last engine sample must not execute a command on replacement");
         }
     }
@@ -288,23 +371,26 @@ internal static class HostUpdateEngineTests
             Engine = NewEngine(); if (select) Require(Engine.Select(Selection), "valid host selection");
         }
         internal HostAdmittedRelease Admit() => HostReleaseAdmission.Admit(Manifest, Image, Signature, Key.ExportSubjectPublicKeyInfo(), Policy, Now, out var reason) ?? throw new InvalidOperationException(reason);
-        internal HostUpdateEngine NewEngine(bool recovery = false, HostAdapterProfile? profile = null, LoaderSessionController? controller = null, HostAdmittedRelease? release = null) =>
-            new(controller ?? Controller, Context, Inspection, () => CurrentInspection, release ?? Admit(), Policy, () => CurrentPolicy, Adapter, Lease, Journal, () => Now, profile ?? Profile, recovery);
+        internal HostUpdateEngine NewEngine(bool recovery = false, HostAdapterProfile? profile = null, LoaderSessionController? controller = null, HostAdmittedRelease? release = null,
+            IHostOperationLease? lease = null, IHostUncertaintyJournal? journal = null) =>
+            new(controller ?? Controller, Context, Inspection, () => CurrentInspection, release ?? Admit(), Policy, () => CurrentPolicy, Adapter, lease ?? Lease, journal ?? Journal, () => Now, profile ?? Profile, recovery);
         public void Dispose() => Controller.Dispose();
     }
     internal sealed class FakeAdapter : IHostUpdateAdapter
     {
         public HostSelection? CurrentSelection { get; set; }
-        internal int Writes, Reads, Boots;
+        internal int Prepares, Writes, Reads, Boots;
         internal Action? AdmissionHook;
         private void CheckExpected(HostSelection expected)
         {
             if (CurrentSelection != expected || !ReferenceEquals(CurrentSelection.Identity, expected.Identity))
                 throw new InvalidOperationException("selection-replaced-before-command");
         }
+        internal Func<Task> Prepare = () => Task.CompletedTask;
         internal Func<Task> Write = () => Task.CompletedTask;
         internal Func<Task<HostRegionCheck>> Read = () => Task.FromResult(HostRegionCheck.Of(Array.Empty<byte>(), false));
         internal Func<Task<HostBootResult>> Boot = () => Task.FromResult(new HostBootResult("", false, false));
+        public Task PrepareWriteAsync(HostSelection expected, uint offset, int length, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Prepares++; return Prepare(); }
         public Task WriteAsync(HostSelection expected, uint offset, byte[] image, int maximumChunk, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Writes++; return Write(); }
         public Task<HostRegionCheck> ReadbackAsync(HostSelection expected, uint offset, int length, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Reads++; return Read(); }
         public Task<HostBootResult> BootAsync(HostSelection expected, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Boots++; return Boot(); }

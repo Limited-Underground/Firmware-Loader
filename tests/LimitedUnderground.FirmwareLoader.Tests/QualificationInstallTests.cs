@@ -479,7 +479,8 @@ internal static class QualificationInstallTests
             Require(stopped.Heading == "A different board answered" && bench.NothingWritten, "inspection checksums: " + stopped.Heading);
             RequireNothingWrittenAndSupport(stopped, "a different board answered");
         }
-        // During the attempt: before the write (digests #2), at the write, at readback (digests #3), at boot.
+        // During the attempt: at the read-only pre-write check (digests #2; I-398: a no-write stop
+        // with no unresolved record), at the write, at readback (digests #3), at boot.
         foreach (var (command, occurrence, written) in new[] { ("digests", 2, false), ("write", 1, false), ("digests", 3, true), ("boot", 1, true) })
         {
             using var bench = new Bench();
@@ -494,11 +495,14 @@ internal static class QualificationInstallTests
             Require(workflow.Heading != "Update verified" && workflow.Detail.Contains("A different board answered", StringComparison.Ordinal),
                 what + ": plain stop: " + workflow.Heading + " / " + workflow.Detail);
             Require(workflow.NextStep.Contains("Connect only the approved board", StringComparison.Ordinal), what + ": next step: " + workflow.NextStep);
-            Require(workflow.Detail.Contains(written ? "The approved board was written before that" : "Nothing was written to either board", StringComparison.Ordinal),
-                what + ": the stop says whether a write was confirmed: " + workflow.Detail);
+            bool beforeWrite = command == "digests" && occurrence == 2;
+            Require(beforeWrite ? workflow.NextStep.StartsWith("Nothing was written.", StringComparison.Ordinal) :
+                workflow.Detail.Contains(written ? "The approved board was written before that" : "Nothing was written to either board", StringComparison.Ordinal),
+                what + ": the stop says whether a write was confirmed: " + workflow.Detail + " / " + workflow.NextStep);
             Require(bench.Helper.Boots == 0, what + ": the swapped-in board was not reset or booted");
             Require(bench.Helper.Flash.AsSpan().SequenceEqual(bench.Before) != written, what + ": only the approved board was written, before the swap");
-            Require(bench.Store is not null && bench.Store.HasUnresolvedOperation, what + ": the attempt stays unresolved (fail closed)");
+            Require(bench.Store is not null && bench.Store.HasUnresolvedOperation != beforeWrite,
+                what + (beforeWrite ? ": a stop before any write leaves no unresolved record" : ": the attempt stays unresolved (fail closed)"));
         }
     }
 
