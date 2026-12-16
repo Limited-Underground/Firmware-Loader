@@ -35,6 +35,11 @@ var cases = new (string Name, Action<PackageFixture> Run)[]
     ("conflicting assignment requires explicit replacement", ConflictingAssignment),
     ("same-input rerun keeps protected state and staged app identity", SameInputs),
     ("verified payload denies a concurrent writer during staging", PinnedDuringStaging),
+    ("overlapping installation and task changes refuse until the first setup returns", OverlappingSetup),
+    ("paired upgrade requires both previous package inputs and a verified manifest", UpgradeInputs),
+    ("paired upgrade checks both trees and refuses a busy worker before moving files", UpgradeBlocked),
+    ("paired upgrade publishes the whole verified app and retains the previous one", UpgradePair),
+    ("paired upgrade restores the old tree if publication fails", InterruptedUpgrade),
     ("uninstall removes task and retains protected state", Uninstall),
 };
 
@@ -293,6 +298,88 @@ static void PinnedDuringStaging(PackageFixture fixture)
         "Approved payload handles did not protect the inert staging input.");
 }
 
+static void OverlappingSetup(PackageFixture fixture)
+{
+    var host = new FakeInstallerHost();
+    var options = fixture.Options();
+    using (var other = new Mutex(false, host.SetupLockName))
+    {
+        Refused(InstallerWorkflow.Run(options, host), "in progress");
+        Refused(InstallerWorkflow.Run(new InstallerOptions(null, null, null, Uninstall: true), host), "in progress");
+        Untouched(host);
+    }
+    Require(InstallerWorkflow.Run(options, host).ExitCode == 0, "A completed setup blocked a later attempt.");
+}
+
+static void UpgradeInputs(PackageFixture fixture)
+{
+    var host = new FakeInstallerHost();
+    var options = fixture.Options();
+    string[] current = ["--package", options.PackageRoot!, "--manifest-sha256", options.ManifestSha256!,
+        "--assignment-file", options.AssignmentFile!, "--replace-assignment"];
+    Require(InstallerOptions.Parse([.. current, "--previous-package", options.PackageRoot!]) is null &&
+        InstallerOptions.Parse([.. current, "--previous-manifest-sha256", options.ManifestSha256!]) is null,
+        "A partial previous package was accepted.");
+    var prior = InstallerOptions.Parse([.. current, "--previous-package", options.PackageRoot!,
+        "--previous-manifest-sha256", new string('F', 64)]);
+    Require(prior is { ReplaceAssignment: true, PreviousPackage: not null }, "Upgrade inputs were not parsed.");
+    Refused(InstallerWorkflow.Run(prior!, host), "manifest");
+    Untouched(host);
+}
+
+static void UpgradeBlocked(PackageFixture fixture)
+{
+    var pair = new InstallPair(fixture.Folder);
+    bool removed = false;
+    try
+    {
+        WindowsInstallerHost.ReplaceInstalledTree(pair.Installed, pair.Staged, InstallPair.CheckNew,
+            InstallPair.CheckNew, () => removed = true);
+        throw new InvalidOperationException("Stale installed bytes accepted.");
+    }
+    catch (InstallerRefusalException) { }
+    Require(!removed, "Unexpected installed tree affected the worker.");
+    try
+    {
+        WindowsInstallerHost.ReplaceInstalledTree(pair.Installed, pair.Staged, InstallPair.CheckOld,
+            InstallPair.CheckNew, () => throw new InstallerRefusalException("active worker"));
+        throw new InvalidOperationException("Active worker allowed replacement.");
+    }
+    catch (InstallerRefusalException ex) when (ex.Message == "active worker") { }
+    InstallPair.CheckOld(pair.Installed);
+    InstallPair.CheckNew(pair.Staged);
+}
+
+static void UpgradePair(PackageFixture fixture)
+{
+    var pair = new InstallPair(fixture.Folder);
+    bool taskRemoved = false;
+    WindowsInstallerHost.ReplaceInstalledTree(pair.Installed, pair.Staged, InstallPair.CheckOld, InstallPair.CheckNew,
+        () =>
+        {
+            InstallPair.CheckOld(pair.Installed);
+            InstallPair.CheckNew(pair.Staged);
+            taskRemoved = true;
+        });
+    Require(taskRemoved && !Directory.Exists(pair.Staged), "Worker was not quiesced before the swap.");
+    InstallPair.CheckNew(pair.Installed);
+    InstallPair.CheckOld(Directory.GetDirectories(fixture.Folder, "installed.previous-*").Single());
+}
+
+static void InterruptedUpgrade(PackageFixture fixture)
+{
+    var pair = new InstallPair(fixture.Folder);
+    try
+    {
+        WindowsInstallerHost.ReplaceInstalledTree(pair.Installed, pair.Staged, InstallPair.CheckOld, InstallPair.CheckNew,
+            () => Directory.Move(pair.Staged, pair.Staged + ".interrupted"));
+        throw new InvalidOperationException("Failed rename was accepted.");
+    }
+    catch (DirectoryNotFoundException) { }
+    InstallPair.CheckOld(pair.Installed);
+    InstallPair.CheckNew(pair.Staged + ".interrupted");
+}
+
 static void Uninstall(PackageFixture fixture)
 {
     var host = new FakeInstallerHost();
@@ -302,6 +389,33 @@ static void Uninstall(PackageFixture fixture)
     Require(result.ExitCode == 0 && !host.TaskRegistered && ReferenceEquals(preserved, host.Protected) &&
         preserved.Journal == "retained journal" && host.InstallCalls == 1 && host.ProvisionCalls == 2,
         "Uninstall altered app or protected records or retained the task.");
+}
+
+// Inert files in this case's unique evidence directory. No task or installer runs.
+sealed class InstallPair
+{
+    internal readonly string Installed, Staged;
+    private static readonly string[] Files = ["LimitedUnderground.FirmwareLoader.exe",
+        "LimitedUnderground.FirmwareLoader.dll", "flash-helper/lu_flash_helper.py"];
+
+    internal InstallPair(string folder)
+    {
+        Installed = Path.Combine(folder, "installed");
+        Staged = Path.Combine(folder, "staged");
+        foreach (var (path, version) in new[] { (Installed, "old"), (Staged, "new") })
+        {
+            Directory.CreateDirectory(Path.Combine(path, "flash-helper"));
+            foreach (var file in Files) File.WriteAllText(Path.Combine(path, file), version);
+        }
+    }
+
+    internal static void CheckOld(string path) => Check(path, "old");
+    internal static void CheckNew(string path) => Check(path, "new");
+    private static void Check(string path, string expected)
+    {
+        if (Files.Any(file => File.ReadAllText(Path.Combine(path, file)) != expected))
+            throw new InstallerRefusalException("Unexpected app files.");
+    }
 }
 
 sealed class PackageFixture(string folder)
@@ -372,6 +486,7 @@ sealed class PackageFixture(string folder)
 sealed class FakeInstallerHost : IInstallerHost
 {
     public bool IsAdministrator { get; init; } = true;
+    public string SetupLockName { get; } = "LoaderInstaller.Tests." + Guid.NewGuid().ToString("N");
     internal Action? BeforeInstall { get; init; }
     internal int InstallCalls { get; private set; }
     internal int AppWrites { get; private set; }
@@ -380,7 +495,7 @@ sealed class FakeInstallerHost : IInstallerHost
     internal ProtectedFixture? Protected { get; private set; }
     internal Dictionary<string, string> AppFiles { get; private set; } = new(StringComparer.Ordinal);
 
-    public void EnsureInstalled(VerifiedPayload payload)
+    public void EnsureInstalled(VerifiedPayload payload, VerifiedPayload? previous)
     {
         InstallCalls++;
         BeforeInstall?.Invoke();

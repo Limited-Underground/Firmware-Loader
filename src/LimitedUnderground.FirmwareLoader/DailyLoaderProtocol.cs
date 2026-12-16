@@ -10,18 +10,36 @@ using Microsoft.Win32.SafeHandles;
 
 namespace LimitedUnderground.FirmwareLoader;
 
-internal enum DailyLoaderRequest : byte { Connect = 1, Prepare, Select, Confirm }
+// Value 2 was sent by older clients on folder selection, before any inspection prompt.
+// Never interpret it as permission to reset a board.
+internal enum DailyLoaderRequest : byte { Connect = 1, Select = 3, Confirm = 4, CheckBoard = 5 }
 
 internal static class DailyLoaderProtocol
 {
     private const int MaximumImageBytes = 16 * 1024 * 1024;
     private const int MaximumStatusBytes = 8192;
 
+    // The old worker greeted the client with an unversioned status. Missing versions
+    // deserialize as zero. Never send a release or probe a board on that connection.
+    private const int CurrentVersion = 2;
+    private sealed record WorkerHello(int ProtocolVersion);
+
+    internal static Task WriteHelloAsync(Stream stream, CancellationToken cancellation) =>
+        WriteBlockAsync(stream, JsonSerializer.SerializeToUtf8Bytes(new WorkerHello(CurrentVersion)), cancellation);
+
+    internal static async Task<bool> ReadCompatibleHelloAsync(Stream stream, CancellationToken cancellation)
+    {
+        byte[] bytes = await ReadBlockAsync(stream, MaximumStatusBytes, cancellation).ConfigureAwait(true);
+        return JsonSerializer.Deserialize<WorkerHello>(bytes)?.ProtocolVersion == CurrentVersion;
+    }
+
     internal static async Task<DailyLoaderRequest> ReadRequestAsync(Stream stream, CancellationToken cancellation)
     {
         byte[] command = new byte[1];
         await stream.ReadExactlyAsync(command, cancellation).ConfigureAwait(true);
-        return (DailyLoaderRequest)command[0];
+        var request = (DailyLoaderRequest)command[0];
+        if (!Enum.IsDefined(request)) throw new InvalidDataException("worker-request");
+        return request;
     }
 
     internal static ValueTask WriteRequestAsync(Stream stream, DailyLoaderRequest request, CancellationToken cancellation) =>

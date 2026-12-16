@@ -53,6 +53,8 @@ internal static class EsptoolHostUpdateAdapterTests
         // L9: make one command fail as an unplugged or busy board would: refused, or past its time limit.
         internal string? FailCommand;
         internal bool FailByTimeLimit;
+        internal string? ReturnTimeoutOn;
+        internal string? ReturnChangedOn;
         internal (string Port, int Vid, int Pid)[] Ports = { ("COM10", 0x303A, 0x1001), ("COM15", 0x04E8, 0x6860) };
         // I-285: the board now on the port (made-up MACs only; see the publication-safety allow-list).
         internal const string ApprovedMac = "02:00:00:00:00:01", OtherMac = "02:00:00:00:00:02";
@@ -74,6 +76,11 @@ internal static class EsptoolHostUpdateAdapterTests
             Commands.Add(arguments[0]);
             Calls.Add(arguments.ToArray());
             if (arguments[0] == SwapOnCommand && Commands.Count(c => c == SwapOnCommand) == SwapOnOccurrence) Mac = OtherMac;
+            if (arguments[0] == ReturnTimeoutOn || arguments[0] == ReturnChangedOn)
+                return Task.FromResult(new FlashHelperResult(1, JsonSerializer.SerializeToElement(new
+                {
+                    ok = false, port_return_timeout = arguments[0] == ReturnTimeoutOn, board_changed = arguments[0] == ReturnChangedOn
+                })));
             if (arguments[0] == FailCommand)
             {
                 if (FailByTimeLimit) throw new OperationCanceledException("helper time limit");
@@ -283,7 +290,7 @@ internal static class EsptoolHostUpdateAdapterTests
 
     private static void SwappedBoardRefusedAtEachStep()
     {
-        // Calls after selection: digests (before), write, digests (readback), boot; plus a plain checksum read.
+        // Calls after selection: digests (before), write, digests (readback), boot; plus the two checksums read in one inspection.
         foreach (var (command, occurrence, step) in new[] { ("digests", 1, "write"), ("write", 1, "write"), ("digests", 2, "readback"), ("boot", 1, "boot"), ("digests", 1, "checksum") })
         {
             var (helper, adapter, selection) = Board();
@@ -293,7 +300,7 @@ internal static class EsptoolHostUpdateAdapterTests
             bool refused = false;
             try
             {
-                if (step == "checksum") Wait(adapter.ChipMd5Async(selection, 0, 0x8000, CancellationToken.None));
+                if (step == "checksum") Wait(adapter.ReadChecksumsAsync(selection, (0, 0x8000), (0x10000, 4096), CancellationToken.None));
                 else
                 {
                     Wait(adapter.WriteAsync(selection, 0x10000, image, 65536, CancellationToken.None));
@@ -341,6 +348,6 @@ internal static class EsptoolHostUpdateAdapterTests
         Require(helper.Commands.SequenceEqual(new[] { "identify", "digests" }) && helper.Flash.AsSpan().SequenceEqual(before), "no write");
         var (missing, missingAdapter, missingSelection) = Board();
         missing.EchoMac = "";
-        Throws(() => Wait(missingAdapter.ChipMd5Async(missingSelection, 0, 0x8000, CancellationToken.None)), "reply without the approved MAC");
+        Throws(() => Wait(missingAdapter.ReadChecksumsAsync(missingSelection, (0, 0x8000), (0x10000, 4096), CancellationToken.None)), "reply without the approved MAC");
     }
 }

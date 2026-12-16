@@ -34,9 +34,22 @@ class Board:
         self.serials = list(serials) if serials is not None else [mac]
         self.mac_error = False
         self.write_error = None
+        self.digest_error = False
+        self.reset_error = False
 
 
 BOARD = Board()
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
 
 
 class FakePort:
@@ -65,6 +78,8 @@ class FakeEsp:
 
     def flash_md5sum(self, offset, length):
         BOARD.log.append("md5")
+        if BOARD.digest_error:
+            raise OSError("digest failed")
         return hashlib.md5(bytes(length)).hexdigest()  # the fake flash is erased (zeros)
 
 
@@ -82,7 +97,14 @@ def install_fakes():
         BOARD.log.append("write_flash")
 
     cmds.write_flash = write_flash
-    cmds.reset_chip = lambda esp, mode: BOARD.log.append("reset")
+
+    def reset_chip(esp, mode):
+        assert mode == "hard-reset"
+        BOARD.log.append("reset")
+        if BOARD.reset_error:
+            raise OSError("reset failed")
+
+    cmds.reset_chip = reset_chip
     esptool.cmds = cmds
     serial = types.ModuleType("serial")
 
@@ -110,6 +132,8 @@ def install_fakes():
     def comports():
         BOARD.log.append("list")
         value = BOARD.serials.pop(0) if len(BOARD.serials) > 1 else BOARD.serials[0]
+        if isinstance(value, OSError):
+            raise value
         return [] if value is None else [PortInfo(value)]
 
     tools = types.ModuleType("serial.tools")
@@ -226,11 +250,68 @@ def main():
         assert code == 1 and not reply["ok"] and reply["error"].startswith("KeyboardInterrupt"), reply
         assert BOARD.log[-1] == "close" and "write_flash" not in BOARD.log, BOARD.log
         passed += 1
+        # No wall-clock wait for re-enumeration cases.
+        helper.time = FakeClock()
         # identify needs no approved MAC: it is how the board is chosen.
         BOARD.reset_to(OTHER)
         code, reply = run(helper, ["identify", "--port", "COMX"])
         assert code == 0 and reply["mac"] == OTHER, reply
+        assert BOARD.log[-5:] == ["reset", "close", "list", "list", "list"], BOARD.log
         passed += 1
+
+        # Only inspection digests may restart the app. A read failure still cleans up,
+        # a reset failure stops the attempt, and a swapped board gets no cleanup command.
+        digest = steps["digests"] + ["--mac", APPROVED]
+        BOARD.reset_to(APPROVED)
+        code, reply = run(helper, digest)
+        assert code == 0 and "reset" not in BOARD.log and "list" not in BOARD.log, BOARD.log
+        passed += 1
+        for failure in (None, "digest", "reset"):
+            BOARD.reset_to(APPROVED)
+            BOARD.digest_error = failure == "digest"
+            BOARD.reset_error = failure == "reset"
+            code, reply = run(helper, digest + ["--restart"])
+            assert code == (0 if failure is None else 1) and reply["ok"] == (failure is None), reply
+            expected = ["reset", "close"] + (["list"] * 3 if failure is None else [])
+            assert BOARD.log[-len(expected):] == expected and BOARD.log.count("reset") == 1, BOARD.log
+            passed += 1
+        BOARD.reset_to(OTHER)
+        code, reply = run(helper, digest + ["--restart"])
+        assert code == 1 and reply["board_changed"] and BOARD.log == ["connect", "read_mac", "close"], BOARD.log
+        passed += 1
+        BOARD.reset_to(APPROVED)
+        BOARD.mac_error = True
+        code, reply = run(helper, ["identify", "--port", "COMX"])
+        assert code == 1 and not reply["ok"] and BOARD.log[-2:] == ["reset", "close"], BOARD.log
+        passed += 1
+        # A stale entry before disappearance must not let another board command run.
+        # The two inspection checksums share one connection and one restart.
+        inspect = ["digests", "--port", "COMX", "--mac", APPROVED,
+                   "--spans", "0:4096,65536:8192", "--restart"]
+        for argv in (["identify", "--port", "COMX"], inspect):
+            BOARD.reset_to(APPROVED, [APPROVED, None, OSError("busy"), "", APPROVED.replace(":", "")])
+            helper.time = FakeClock()
+            code, reply = run(helper, argv)
+            assert code == 0 and reply["mac"] == APPROVED, reply
+            assert BOARD.log.count("connect") == BOARD.log.count("reset") == 1, BOARD.log
+            assert BOARD.log[BOARD.log.index("close") + 1:] == ["list"] * 7, BOARD.log
+            if argv == inspect:
+                assert BOARD.log.count("md5") == 2 and len(reply["spans"]) == 2, reply
+            passed += 1
+            for serials in ([None], [""], ["invalid"], [APPROVED, APPROVED, None]):
+                BOARD.reset_to(APPROVED, serials)
+                helper.time = FakeClock()
+                code, reply = run(helper, argv)
+                assert code == 1 and reply.get("port_return_timeout") is True, reply
+                assert helper.time.now == helper.PORT_RETURN_SECONDS, helper.time.now
+                assert BOARD.log.count("connect") == 1 and "watch" not in BOARD.log, BOARD.log
+                passed += 1
+            BOARD.reset_to(APPROVED, [None, APPROVED, OTHER])
+            helper.time = FakeClock()
+            code, reply = run(helper, argv)
+            assert code == 1 and reply.get("board_changed") is True, reply
+            assert BOARD.log.count("connect") == 1 and BOARD.log.count("list") == 3, BOARD.log
+            passed += 1
     finally:
         image.unlink()
     print("Flash helper host test passed: %d cases (no device, no serial port)." % passed)
