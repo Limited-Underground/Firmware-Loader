@@ -53,6 +53,18 @@ internal static class LoaderUpdateUiTests
         while (!task.IsCompleted && DateTime.UtcNow < deadline) { Drain(); Thread.Sleep(1); }
         Require(task.IsCompleted, "bounded UI completion"); task.GetAwaiter().GetResult(); Drain();
     }
+    // I-164: the engine reaches its next state on its own continuation, so a fixed number of short
+    // sleeps can miss it on a busy machine. Wait for the expected state, up to the same 3 s bound.
+    private static void WaitForState(LoaderUpdateWorkflow model, string heading, string steps)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (true)
+        {
+            Drain(); model.Refresh();
+            if (model.Heading == heading && StepCodes(model) == steps || DateTime.UtcNow >= deadline) return;
+            Thread.Sleep(1);
+        }
+    }
     private static LoaderUpdateWorkflow Model(HostUpdateEngineTests.Fixture f, Func<bool>? failFactory = null) => new(new[] { f.Selection },
         (recovery, selected) => { if (failFactory?.Invoke() == true) throw new IOException("private factory detail"); f.Adapter.CurrentSelection = selected; return f.NewEngine(recovery: recovery); });
     private static LoaderUpdatePanel Panel(LoaderUpdateWorkflow model) => new() { Workflow = model };
@@ -165,9 +177,9 @@ internal static class LoaderUpdateUiTests
         f.Adapter.Write = () => write.Task; f.Adapter.Read = () => read.Task; f.Adapter.Boot = () => boot.Task;
         var run = Start(p); m.Refresh(); Require(m.Heading == "Writing update", "real engine writing");
         Require(StepCodes(m) == "DAww" && m.NextStep.Contains("plugged in", StringComparison.Ordinal), "write step active"); Render(p, "04-writing");
-        write.SetResult(); for(int i = 0; i < 10; i++) { Drain(); Thread.Sleep(1); } m.Refresh(); Require(m.Heading == "Written — verifying bytes", "ack not success");
+        write.SetResult(); WaitForState(m, "Written — verifying bytes", "DDAw"); Require(m.Heading == "Written — verifying bytes", "ack not success");
         Require(StepCodes(m) == "DDAw" && m.ProgressValue == 0.5, "verify step active"); Render(p, "05-readback");
-        read.SetResult(HostRegionCheck.Of(f.Image, true)); for(int i = 0; i < 10; i++) { Drain(); Thread.Sleep(1); } m.Refresh(); Require(m.Heading == "Bytes verified — checking startup", "bytes not startup");
+        read.SetResult(HostRegionCheck.Of(f.Image, true)); WaitForState(m, "Bytes verified — checking startup", "DDDA"); Require(m.Heading == "Bytes verified — checking startup", "bytes not startup");
         Require(StepCodes(m) == "DDDA", "start step active"); Render(p, "06-boot-wait");
         boot.SetResult(new(f.Manifest.ImageDigest, true, true)); Wait(run); Require(m.Heading == "Update verified", "full verification");
         Require(StepCodes(m) == "DDDD" && m.ProgressValue == 1 && m.NextStep.StartsWith("Done", StringComparison.Ordinal), "all steps done only when verified"); Render(p, "08-verified");
