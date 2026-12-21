@@ -1,0 +1,887 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- I-122 step 2: the status, step and refusal messages the Loader builds in code, for later translation (D-096). Read with Msg.T / Msg.F (Messages.cs). {0}, {1} ... are filled in by the code. Lines that start with a field name and a colon belong to the support file, which support reads in English. -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+    <data name="ADifferentBoardAnswered" xml:space="preserve">
+    <value>A different board answered</value>
+  </data>
+  <data name="ADifferentBoardAnsweredOnThe" xml:space="preserve">
+    <value>A different board answered on the approved board's connection, so the Loader stopped and sent that board nothing.</value>
+  </data>
+  <data name="APreviousAttemptIsUnresolvedReview" xml:space="preserve">
+    <value>A previous attempt is unresolved. Review a separately admitted original before any recovery; do not retry the update.</value>
+  </data>
+  <data name="ARequiredCheckFailedUnexpectedly" xml:space="preserve">
+    <value>A required check failed unexpectedly.</value>
+  </data>
+  <data name="AnArchiveEntryIsEmptyOr" xml:space="preserve">
+    <value>An archive entry is empty or outside its limit: manifest up to 4 KiB, image up to 16 MiB, signature exactly 384 bytes.</value>
+  </data>
+  <data name="AnEarlierAttemptIsUnresolvedContact" xml:space="preserve">
+    <value>An earlier attempt is unresolved. Contact {0} before another install or restore.</value>
+  </data>
+  <data name="AnEarlierAttemptIsUnresolvedSelect" xml:space="preserve">
+    <value>An earlier attempt is unresolved. Select and separately review the exact original, current device and recovery authority.</value>
+  </data>
+  <data name="AnEarlierInstallDidNotFinish" xml:space="preserve">
+    <value>An earlier install did not finish. Save a support file before doing anything else. {0}</value>
+  </data>
+  <data name="AnUnresolvedEarlierAttemptOrA" xml:space="preserve">
+    <value>An unresolved earlier attempt, or a mismatched recovery original, blocks this operation.</value>
+  </data>
+  <data name="AnotherLoaderOperationCurrentlyOwnsThe" xml:space="preserve">
+    <value>Another loader operation currently owns the device.</value>
+  </data>
+  <data name="AssignedBoard" xml:space="preserve">
+    <value>Assigned board</value>
+  </data>
+  <data name="AssignedBoardReady" xml:space="preserve">
+    <value>Assigned board ready</value>
+  </data>
+  <data name="AssignedBoardSetupRequired" xml:space="preserve">
+    <value>Assigned board setup required</value>
+  </data>
+  <data name="BindingCheck" xml:space="preserve">
+    <value>Binding check: {0}</value>
+  </data>
+  <data name="Blocked" xml:space="preserve">
+    <value>Blocked</value>
+  </data>
+  <data name="BlockedInspectionDoesNotAuthorizeInstallation" xml:space="preserve">
+    <value>Blocked — inspection does not authorize installation</value>
+  </data>
+  <data name="BoardA" xml:space="preserve">
+    <value>Board A</value>
+  </data>
+  <data name="BoardALower" xml:space="preserve">
+    <value>board A</value>
+  </data>
+  <data name="BoardANotSet" xml:space="preserve">
+    <value>Board A not set</value>
+  </data>
+  <data name="BoardAReady" xml:space="preserve">
+    <value>Board A ready</value>
+  </data>
+  <data name="BoardCheckCancelled" xml:space="preserve">
+    <value>Board check cancelled</value>
+  </data>
+  <data name="BoardDidNotRespond" xml:space="preserve">
+    <value>Board did not respond</value>
+  </data>
+  <data name="BoardDidNotReturnAfterRestart" xml:space="preserve">
+    <value>Board did not return after restart</value>
+  </data>
+  <data name="BoardNotApproved" xml:space="preserve">
+    <value>Board not approved</value>
+  </data>
+  <data name="BoardNotSupported" xml:space="preserve">
+    <value>Board not supported</value>
+  </data>
+  <data name="BytesVerified" xml:space="preserve">
+    <value>Bytes verified: {0}</value>
+  </data>
+  <data name="BytesVerifiedCheckingStartup" xml:space="preserve">
+    <value>Bytes verified — checking startup</value>
+  </data>
+  <data name="CancellationCouldNotBeConfirmedCleanly" xml:space="preserve">
+    <value>Cancellation could not be confirmed cleanly.</value>
+  </data>
+  <data name="CancellationCouldNotBeConfirmedWhile" xml:space="preserve">
+    <value>Cancellation could not be confirmed while a command may have been in progress.</value>
+  </data>
+  <data name="CancelledNothingWasWritten" xml:space="preserve">
+    <value>Cancelled — nothing was written</value>
+  </data>
+  <data name="CandidateBlocked" xml:space="preserve">
+    <value>Candidate blocked</value>
+  </data>
+  <data name="CandidateInspected" xml:space="preserve">
+    <value>Candidate inspected</value>
+  </data>
+  <data name="CandidateNotAccepted" xml:space="preserve">
+    <value>Candidate not accepted</value>
+  </data>
+  <data name="CheckThatItStarts" xml:space="preserve">
+    <value>Check that it starts</value>
+  </data>
+  <data name="CheckTheBoard" xml:space="preserve">
+    <value>Check the board</value>
+  </data>
+  <data name="CheckingTheBoardRestartsItInstalling" xml:space="preserve">
+    <value>Checking the board restarts it. Installing firmware requires a separate confirmation.</value>
+  </data>
+  <data name="CheckingTheDeviceSOwnChecksum" xml:space="preserve">
+    <value>Checking the device's own checksum of the written image and of every protected region. A write acknowledgement does not establish success.</value>
+  </data>
+  <data name="CheckingTheReleaseAndBoard" xml:space="preserve">
+    <value>Checking the release and board</value>
+  </data>
+  <data name="ChooseAFirmwareCandidateToInspect" xml:space="preserve">
+    <value>Choose a firmware candidate to inspect</value>
+  </data>
+  <data name="ChooseBelowKeepOnlyTheAssigned" xml:space="preserve">
+    <value>Choose {0} below. Keep only the assigned board connected. Then review the firmware and tick the confirmation box.</value>
+  </data>
+  <data name="ChooseBoardAInTheList" xml:space="preserve">
+    <value>Choose Board A in the list below. Check the MeshTrail release generation against your assignment, tick the confirmation box, then start. Keep the board plugged in through all four steps.</value>
+  </data>
+  <data name="ChooseForThisAttemptMakeSure" xml:space="preserve">
+    <value>Choose {0} for this attempt. Make sure only the assigned board is connected.</value>
+  </data>
+  <data name="ChooseTheBoard" xml:space="preserve">
+    <value>Choose the board</value>
+  </data>
+  <data name="ChooseTheBoardToInstallOn" xml:space="preserve">
+    <value>Choose the board to install on.</value>
+  </data>
+  <data name="ChooseTheFolderMadeByThe" xml:space="preserve">
+    <value>Choose the folder made by the release builder and signed by the owner (release.json, release.sig, raw.bin, padded.bin).</value>
+  </data>
+  <data name="ChooseTheIntendedDevice" xml:space="preserve">
+    <value>Choose the intended device</value>
+  </data>
+  <data name="ChooseTheSignedReleaseFolder" xml:space="preserve">
+    <value>Choose the signed release folder</value>
+  </data>
+  <data name="ConfirmFirmwareUpdate" xml:space="preserve">
+    <value>Confirm firmware update</value>
+  </data>
+  <data name="ConfirmThisBoardAndSignedRelease" xml:space="preserve">
+    <value>&#10;&#10;Confirm this board and signed release for one attempt.</value>
+  </data>
+  <data name="ConnectOneHeltecV4BoardAnd" xml:space="preserve">
+    <value>Connect one Heltec V4 board and open a signed release.</value>
+  </data>
+  <data name="ConnectOnlyYourAssignedMeshTrailBoard" xml:space="preserve">
+    <value>Connect only your assigned MeshTrail board, then choose Install signed qualification release. The Loader asks before restarting the board to check it and again before installing firmware.</value>
+  </data>
+  <data name="ConnectOnlyYourAssignedMeshTrailBoard2" xml:space="preserve">
+    <value>Connect only your assigned MeshTrail board. Checking it interrupts the running firmware. The Loader will reset the board into download mode and run a temporary program in RAM to read its identity and checksums. It will request a normal restart after each check.&#10;&#10;This does not install firmware. You will be asked separately before a write.&#10;&#10;Restart and check the board now?</value>
+  </data>
+  <data name="CreatedUTC0YyyyMMDd" xml:space="preserve">
+    <value>Created (UTC): {0:yyyy-MM-dd HH:mm:ss}</value>
+  </data>
+  <data name="DailyQualificationUnavailable" xml:space="preserve">
+    <value>Daily qualification unavailable</value>
+  </data>
+  <data name="Detail" xml:space="preserve">
+    <value>Detail: {0}</value>
+  </data>
+  <data name="DeviceChangedSelectItAgain" xml:space="preserve">
+    <value>Device changed — select it again</value>
+  </data>
+  <data name="DeviceDisconnected" xml:space="preserve">
+    <value>Device disconnected</value>
+  </data>
+  <data name="DeviceNoneSelected" xml:space="preserve">
+    <value>Device: none selected</value>
+  </data>
+  <data name="DoNotRetryConnectOnlyThe" xml:space="preserve">
+    <value>Do not retry. Connect only the approved board, save a support file and contact support. {0}</value>
+  </data>
+  <data name="DoNotRetrySaveASupport" xml:space="preserve">
+    <value>Do not retry. Save a support file. {0}</value>
+  </data>
+  <data name="DoNotUnplugRetryOrReset" xml:space="preserve">
+    <value>Do not unplug, retry or reset the board. Save a support file and contact support. {0} A restore needs a separately approved signed release.</value>
+  </data>
+  <data name="DoNotUnplugRetryOrReset2" xml:space="preserve">
+    <value>Do not unplug, retry or reset the board. Save a support file before doing anything else. {0}</value>
+  </data>
+  <data name="DoneTheBoardIsRunningThe" xml:space="preserve">
+    <value>Done. The board is running the new firmware; you can unplug it.</value>
+  </data>
+  <data name="EarlierAttemptUnresolved" xml:space="preserve">
+    <value>Earlier attempt unresolved: {0}</value>
+  </data>
+  <data name="EmailTheSupportFileAndA" xml:space="preserve">
+    <value>Email the support file and a short description of what happened to {0}.</value>
+  </data>
+  <data name="EngineState" xml:space="preserve">
+    <value>Engine state: {0}</value>
+  </data>
+  <data name="EveryCheckPassedButTheSafety" xml:space="preserve">
+    <value>Every check passed, but the safety journal could not record completion.</value>
+  </data>
+  <data name="FileUnavailable" xml:space="preserve">
+    <value>File unavailable</value>
+  </data>
+  <data name="FirmwareCandidateArchivesZipZipAll" xml:space="preserve">
+    <value>Firmware candidate archives (*.zip)|*.zip|All files (*.*)|*.*</value>
+  </data>
+  <data name="FirmwareGenerationCompatibility2Bytes" xml:space="preserve">
+    <value>Firmware: generation {0} · compatibility {1} · {2} bytes</value>
+  </data>
+  <data name="FirmwareLoaderVersionsDoNotMatch" xml:space="preserve">
+    <value>Firmware Loader versions do not match</value>
+  </data>
+  <data name="FirmwareNoAdmittedFile" xml:space="preserve">
+    <value>Firmware: no admitted file</value>
+  </data>
+  <data name="FlashToolUnavailable" xml:space="preserve">
+    <value>Flash tool unavailable</value>
+  </data>
+  <data name="HeltecV4BoardOnUSBHTIT" xml:space="preserve">
+    <value>Heltec V4 board on USB ({0}) · HTIT-WB32LAF V4.2</value>
+  </data>
+  <data name="HeltecV4HTITWB32LAFV42" xml:space="preserve">
+    <value>{0} · Heltec V4 · HTIT-WB32LAF V4.2</value>
+  </data>
+  <data name="IConfirmThisDeviceAndThe" xml:space="preserve">
+    <value>I confirm this device and the separately reviewed original recovery image.</value>
+  </data>
+  <data name="IConfirmThisDeviceAndThe2" xml:space="preserve">
+    <value>I confirm this device and the reviewed update file for one attempt.</value>
+  </data>
+  <data name="IfTheMessageAboveDoesNot" xml:space="preserve">
+    <value>If the message above does not say how to fix this, save a support file. {0}</value>
+  </data>
+  <data name="ImageBytes" xml:space="preserve">
+    <value>Image bytes: {0}</value>
+  </data>
+  <data name="ImageBytesWereVerifiedButThe" xml:space="preserve">
+    <value>Image bytes were verified, but the final outcome is unresolved. Do not retry automatically. Review the original and recovery requirements.</value>
+  </data>
+  <data name="ImageSHA256" xml:space="preserve">
+    <value>Image SHA-256: {0}</value>
+  </data>
+  <data name="ImageSHA2562" xml:space="preserve">
+    <value>Image SHA-256: {0} — {1}</value>
+  </data>
+  <data name="ImageSHA256Unavailable" xml:space="preserve">
+    <value>Image SHA-256: unavailable</value>
+  </data>
+  <data name="InProgress" xml:space="preserve">
+    <value>in progress</value>
+  </data>
+  <data name="InspectionUnavailable" xml:space="preserve">
+    <value>Inspection unavailable</value>
+  </data>
+  <data name="InstallReleaseOnSelectedBoard" xml:space="preserve">
+    <value>Install {0}, release generation {1}, on the selected Heltec V4 board.</value>
+  </data>
+  <data name="InstallationAdmission" xml:space="preserve">
+    <value>Installation admission: {0}</value>
+  </data>
+  <data name="InstallationUnavailable" xml:space="preserve">
+    <value>Installation unavailable</value>
+  </data>
+  <data name="InstalledReleaseGenerationOn2Firmware" xml:space="preserve">
+    <value>Installed {0}, release generation {1}, on {2}. Firmware and startup checks passed.</value>
+  </data>
+  <data name="IntegrityCheckFailed" xml:space="preserve">
+    <value>Integrity check failed</value>
+  </data>
+  <data name="KeepTheBoardPluggedInUntil" xml:space="preserve">
+    <value>Keep the board plugged in until all four steps are done.</value>
+  </data>
+  <data name="KeepTheBoardPluggedInWhile" xml:space="preserve">
+    <value>Keep the board plugged in while it restarts during the check. The first check after the PC starts can take a few minutes.</value>
+  </data>
+  <data name="KeepTheCableConnectedWhileThe" xml:space="preserve">
+    <value>Keep the cable connected while the Loader writes, verifies the firmware and checks startup.</value>
+  </data>
+  <data name="LastWorkerReport" xml:space="preserve">
+    <value>Last worker report:</value>
+  </data>
+  <data name="LimitedUndergroundFirmwareLoaderSupportFile" xml:space="preserve">
+    <value>Limited Underground Firmware Loader - support file</value>
+  </data>
+  <data name="LoaderVersion" xml:space="preserve">
+    <value>Loader version: {0}</value>
+  </data>
+  <data name="Mode" xml:space="preserve">
+    <value>Mode: {0}</value>
+  </data>
+  <data name="ModeInstall" xml:space="preserve">
+    <value>install</value>
+  </data>
+  <data name="ModePutBack" xml:space="preserve">
+    <value>put back previous firmware</value>
+  </data>
+  <data name="MoreThanOneBoardConnected" xml:space="preserve">
+    <value>More than one board connected</value>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>no</value>
+  </data>
+  <data name="NoBoardAIsSetOn" xml:space="preserve">
+    <value>No board A is set on this PC yet. Set the connected board as board A? Only board A can install the qualification release, and this cannot be changed from the Loader later.</value>
+  </data>
+  <data name="NoBoardFound" xml:space="preserve">
+    <value>No board found</value>
+  </data>
+  <data name="NoDeviceIsSelected" xml:space="preserve">
+    <value>No device is selected.</value>
+  </data>
+  <data name="NoDeviceIsSelectedAnEarlier" xml:space="preserve">
+    <value>No device is selected. An earlier attempt remains unresolved; review the original and recovery requirements before any new operation.</value>
+  </data>
+  <data name="NoDeviceIsSelectedAnEarlier2" xml:space="preserve">
+    <value>No device is selected. An earlier confirmation cannot be reused.</value>
+  </data>
+  <data name="NoDeviceIsSelectedAutomaticallyChoose" xml:space="preserve">
+    <value>No device is selected automatically. Choose one device, review the checks, then confirm this exact attempt.</value>
+  </data>
+  <data name="NoFirmwareReleaseIsReadyTo" xml:space="preserve">
+    <value>No firmware release is ready to install yet.</value>
+  </data>
+  <data name="NoFurtherCommandsWillBeScheduled" xml:space="preserve">
+    <value>No further commands will be scheduled. Ownership remains held until the current command stops. No automatic retry or recovery.</value>
+  </data>
+  <data name="NoUpdateCommandWasSent" xml:space="preserve">
+    <value>{0} No update command was sent.</value>
+  </data>
+  <data name="NoUpdateCommandWasSent2" xml:space="preserve">
+    <value> No update command was sent.</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>none</value>
+  </data>
+  <data name="NotAccepted" xml:space="preserve">
+    <value>Not accepted</value>
+  </data>
+  <data name="NotBoardA" xml:space="preserve">
+    <value>Not board A</value>
+  </data>
+  <data name="NotConfigured" xml:space="preserve">
+    <value>Not configured</value>
+  </data>
+  <data name="NotPublished" xml:space="preserve">
+    <value>Not published</value>
+  </data>
+  <data name="NotReached" xml:space="preserve">
+    <value>not reached</value>
+  </data>
+  <data name="NothingIsSelectedAutomaticallyAnExplicit" xml:space="preserve">
+    <value>Nothing is selected automatically. An explicit current selection and confirmation are required.</value>
+  </data>
+  <data name="NothingWasWritten" xml:space="preserve">
+    <value>{0} Nothing was written.</value>
+  </data>
+  <data name="NothingWasWrittenAskToCheck" xml:space="preserve">
+    <value>Nothing was written. Ask {0} to check the setup and the Windows account assigned to this PC. Reference: {1}.</value>
+  </data>
+  <data name="NothingWasWrittenAskToCheck2" xml:space="preserve">
+    <value>Nothing was written. Ask {0} to check the account assigned to this PC.</value>
+  </data>
+  <data name="NothingWasWrittenAskToSet" xml:space="preserve">
+    <value>Nothing was written. Ask {0} to set up this PC for the assigned board.</value>
+  </data>
+  <data name="NothingWasWrittenCheckThatOnly" xml:space="preserve">
+    <value>Nothing was written. Check that only the approved board is plugged in, then choose the signed release again.</value>
+  </data>
+  <data name="NothingWasWrittenChooseFirst" xml:space="preserve">
+    <value>Nothing was written. Choose {0} first.</value>
+  </data>
+  <data name="NothingWasWrittenChooseTheAssigned" xml:space="preserve">
+    <value>Nothing was written. Choose the assigned signed release folder (firmware\install, or firmware\restore when told to restore) and keep its four files together: release.json, release.sig, raw.bin and padded.bin.</value>
+  </data>
+  <data name="NothingWasWrittenChooseTheSigned" xml:space="preserve">
+    <value>Nothing was written. Choose the signed release assigned to this board. If you did, contact {0}.</value>
+  </data>
+  <data name="NothingWasWrittenConnectOnlyThe" xml:space="preserve">
+    <value>Nothing was written. Connect only the approved board, choose it again and start again.</value>
+  </data>
+  <data name="NothingWasWrittenConnectTheAssigned" xml:space="preserve">
+    <value>Nothing was written. Connect the assigned board with a data-capable USB cable and choose the signed release again. If it is still missing, contact {0}.</value>
+  </data>
+  <data name="NothingWasWrittenKeepOnlyYour" xml:space="preserve">
+    <value>Nothing was written. Keep only your assigned board connected, then choose the signed release again.</value>
+  </data>
+  <data name="NothingWasWrittenKeepTheRelease" xml:space="preserve">
+    <value>Nothing was written. Keep the release files together and contact {0}.</value>
+  </data>
+  <data name="NothingWasWrittenPlugTheBoard" xml:space="preserve">
+    <value>Nothing was written. Plug the board back in, choose it again and start again.</value>
+  </data>
+  <data name="NothingWasWrittenSaveASupport" xml:space="preserve">
+    <value>Nothing was written. Save a support file if this happens again. {0}</value>
+  </data>
+  <data name="NothingWasWrittenTheBoardThat" xml:space="preserve">
+    <value>Nothing was written. The board that answered is not the one that was just checked. Connect only your assigned board, then choose the signed release again. If it happens again, contact {0}.</value>
+  </data>
+  <data name="NothingWasWrittenTheCheckMay" xml:space="preserve">
+    <value>Nothing was written. The check may have interrupted the running firmware. Check that the assigned board is plugged in with a data-capable USB cable and that no other program is using it, then choose the signed release again. If it happens again, contact {0}.</value>
+  </data>
+  <data name="NothingWasWrittenTheConnectedDevice" xml:space="preserve">
+    <value>Nothing was written. The connected device is not a supported Heltec V4 board. Connect only your assigned MeshTrail board, then choose the signed release again.</value>
+  </data>
+  <data name="NothingWasWrittenTheLoaderLost" xml:space="preserve">
+    <value>Nothing was written. The Loader lost contact with its setup during the check. Choose the signed release again. If it happens again, ask {0} to check the MeshTrail setup on this PC.</value>
+  </data>
+  <data name="NothingWasWrittenThisPCIs" xml:space="preserve">
+    <value>Nothing was written. This PC is not set up for your Windows account. Ask {0} to check the setup and the Windows account assigned to this PC. Reference: T-{1:X8}.</value>
+  </data>
+  <data name="NothingWasWrittenThisPCIs2" xml:space="preserve">
+    <value>Nothing was written. This PC is set for board A, and the connected board is different. Use the assigned board or contact {0}.</value>
+  </data>
+  <data name="NothingWasWrittenThisReleaseWas" xml:space="preserve">
+    <value>Nothing was written. This release was signed for an earlier version of the Firmware Loader's flash helper. Ask {0} for the release signed for this Loader.</value>
+  </data>
+  <data name="NothingWasWrittenToEitherBoard" xml:space="preserve">
+    <value>{0} Nothing was written to either board.</value>
+  </data>
+  <data name="NothingWasWrittenUseTheAssigned" xml:space="preserve">
+    <value>Nothing was written. Use the assigned MeshTrail board or contact {0}.</value>
+  </data>
+  <data name="NothingWasWrittenWindowsCouldNot" xml:space="preserve">
+    <value>Nothing was written. Windows could not confirm the same board on the original USB port after the check. Check the cable and wait for the assigned board to reappear before choosing the release again. If it stays missing, contact {0}.</value>
+  </data>
+  <data name="OriginalRestored" xml:space="preserve">
+    <value>Original restored</value>
+  </data>
+  <data name="OutcomeUnknown" xml:space="preserve">
+    <value>Outcome unknown</value>
+  </data>
+  <data name="OutcomeUnknownRecoveryReviewRequired" xml:space="preserve">
+    <value>Outcome unknown — recovery review required</value>
+  </data>
+  <data name="PREVIEWInspectionOnly" xml:space="preserve">
+    <value>PREVIEW — inspection only</value>
+  </data>
+  <data name="PreflightBlocked" xml:space="preserve">
+    <value>Preflight blocked</value>
+  </data>
+  <data name="PreflightChecksPassed" xml:space="preserve">
+    <value>Preflight checks passed</value>
+  </data>
+  <data name="PreparationStopped" xml:space="preserve">
+    <value>Preparation stopped</value>
+  </data>
+  <data name="PresentNotCryptographicallyVerified" xml:space="preserve">
+    <value>Present — not cryptographically verified</value>
+  </data>
+  <data name="PreviousAttemptOutcomeUnknown" xml:space="preserve">
+    <value>Previous attempt outcome unknown</value>
+  </data>
+  <data name="Product" xml:space="preserve">
+    <value>Product: {0}</value>
+  </data>
+  <data name="ProductNotSelected" xml:space="preserve">
+    <value>Product not selected</value>
+  </data>
+  <data name="PutBackReleaseOnSelectedBoard" xml:space="preserve">
+    <value>Put back {0}, release generation {1}, on the selected Heltec V4 board.</value>
+  </data>
+  <data name="QUALIFICATIONINSTALLApprovedMeshTrailBoardsOnly" xml:space="preserve">
+    <value>QUALIFICATION INSTALL — approved MeshTrail boards only. A write requires your confirmation.</value>
+  </data>
+  <data name="QUALIFICATIONINSTALLBoardAOnlyConfirm" xml:space="preserve">
+    <value>QUALIFICATION INSTALL — board A only. Confirm the board and release before starting the write.</value>
+  </data>
+  <data name="QUALIFICATIONRELEASEOnlyWritesToThe" xml:space="preserve">
+    <value>QUALIFICATION RELEASE — {0} only · writes to the connected board</value>
+  </data>
+  <data name="ReadbackDidNotMatchTheAdmitted" xml:space="preserve">
+    <value>Readback did not match the admitted image or its protected regions.</value>
+  </data>
+  <data name="ReconnectOrChooseTheIntendedDevice" xml:space="preserve">
+    <value>Reconnect or choose the intended device again, review the checks, then confirm a new attempt.</value>
+  </data>
+  <data name="RecoveryChecksPassed" xml:space="preserve">
+    <value>Recovery checks passed</value>
+  </data>
+  <data name="RecoveryReviewRequired" xml:space="preserve">
+    <value>Recovery review required</value>
+  </data>
+  <data name="RecoveryStorageUnavailable" xml:space="preserve">
+    <value>Recovery storage unavailable</value>
+  </data>
+  <data name="ReleaseCompatibility" xml:space="preserve">
+    <value>Release compatibility: {0}</value>
+  </data>
+  <data name="ReleaseFolderNotUsable" xml:space="preserve">
+    <value>Release folder not usable</value>
+  </data>
+  <data name="ReleaseGeneration" xml:space="preserve">
+    <value>Release generation: {0}</value>
+  </data>
+  <data name="ReleaseImageNotUsable" xml:space="preserve">
+    <value>Release image not usable</value>
+  </data>
+  <data name="ReleaseJsonIsNotAValid" xml:space="preserve">
+    <value>release.json is not a valid release record. {0}</value>
+  </data>
+  <data name="ReleaseMadeForAnEarlierLoader" xml:space="preserve">
+    <value>Release made for an earlier Loader</value>
+  </data>
+  <data name="ReleaseNotAdmitted" xml:space="preserve">
+    <value>Release not admitted</value>
+  </data>
+  <data name="ReleaseNotApprovedForThisBoard" xml:space="preserve">
+    <value>Release not approved for this board</value>
+  </data>
+  <data name="ReleaseNotSignedForThisLoader" xml:space="preserve">
+    <value>Release not signed for this Loader</value>
+  </data>
+  <data name="ReleaseRecordNotAccepted" xml:space="preserve">
+    <value>Release record not accepted</value>
+  </data>
+  <data name="RestartAndCheckTheBoard" xml:space="preserve">
+    <value>Restart and check the board</value>
+  </data>
+  <data name="RestoreReviewedOriginal" xml:space="preserve">
+    <value>Restore reviewed original</value>
+  </data>
+  <data name="RestoredReleaseGenerationFirmwareAndStartup" xml:space="preserve">
+    <value>Restored {0}, release generation {1}. Firmware and startup checks passed.</value>
+  </data>
+  <data name="RestoringOriginal" xml:space="preserve">
+    <value>Restoring original</value>
+  </data>
+  <data name="ReviewTheAssignedMeshTrailBoardAnd" xml:space="preserve">
+    <value>Review the assigned MeshTrail board and signed release before confirming.</value>
+  </data>
+  <data name="ReviewTheChecksBeforeANew" xml:space="preserve">
+    <value>Review the checks before a new attempt.</value>
+  </data>
+  <data name="ReviewTheSelectedDeviceAndExact" xml:space="preserve">
+    <value>Review the selected device and exact original. Recovery needs its own confirmation and will be verified independently.</value>
+  </data>
+  <data name="ReviewTheTargetAndSelectedDevice" xml:space="preserve">
+    <value>Review the target and selected device. Confirmation applies only to this file, selection and attempt; changes invalidate it.</value>
+  </data>
+  <data name="RunTheFirmwareLoaderSetupIf" xml:space="preserve">
+    <value>Run the Firmware Loader setup. If you already did, ask an administrator to check the recovery storage.</value>
+  </data>
+  <data name="SIMULATEDREVIEWNoPhysicalDeviceOperation" xml:space="preserve">
+    <value>SIMULATED REVIEW — no physical device operation</value>
+  </data>
+  <data name="SafetyJournalKeptItsRecord" xml:space="preserve">
+    <value>Safety journal kept its record: {0}</value>
+  </data>
+  <data name="SaveASupportFile" xml:space="preserve">
+    <value>Save a support file</value>
+  </data>
+  <data name="SelectionFileAuthorityOrConfirmationIs" xml:space="preserve">
+    <value>Selection, file, authority or confirmation is missing, stale or cancelled.</value>
+  </data>
+  <data name="Session" xml:space="preserve">
+    <value>Session: {0}</value>
+  </data>
+  <data name="SessionAssignedBoard" xml:space="preserve">
+    <value>Session: assigned board</value>
+  </data>
+  <data name="SessionPreview" xml:space="preserve">
+    <value>preview</value>
+  </data>
+  <data name="SessionQualificationRelease" xml:space="preserve">
+    <value>qualification release</value>
+  </data>
+  <data name="SessionSimulatedReview" xml:space="preserve">
+    <value>simulated review</value>
+  </data>
+  <data name="SetBoardA" xml:space="preserve">
+    <value>Set board A</value>
+  </data>
+  <data name="Signature" xml:space="preserve">
+    <value>Signature: {0}</value>
+  </data>
+  <data name="SignerTrust" xml:space="preserve">
+    <value>Signer trust: {0}</value>
+  </data>
+  <data name="StartReviewedUpdate" xml:space="preserve">
+    <value>Start reviewed update</value>
+  </data>
+  <data name="StartUpChecks" xml:space="preserve">
+    <value>Start-up checks: {0}</value>
+  </data>
+  <data name="StartupDidNotReportTheExact" xml:space="preserve">
+    <value>Startup did not report the exact firmware identity, health and protected state.</value>
+  </data>
+  <data name="Status" xml:space="preserve">
+    <value>Status: {0}</value>
+  </data>
+  <data name="Step1Of4CheckingThe" xml:space="preserve">
+    <value>Step 1 of 4: checking the release and the board</value>
+  </data>
+  <data name="Steps" xml:space="preserve">
+    <value>Steps: </value>
+  </data>
+  <data name="StopHereSaveASupportFile" xml:space="preserve">
+    <value>Stop here. Save a support file and contact support before another attempt. {0}</value>
+  </data>
+  <data name="StopReasonCode" xml:space="preserve">
+    <value>Stop reason code: {0}</value>
+  </data>
+  <data name="StoppedBeforeWriting" xml:space="preserve">
+    <value>Stopped before writing</value>
+  </data>
+  <data name="StoppedHere" xml:space="preserve">
+    <value>stopped here</value>
+  </data>
+  <data name="StoppingOutcomeUnknown" xml:space="preserve">
+    <value>Stopping — outcome unknown</value>
+  </data>
+  <data name="Structure" xml:space="preserve">
+    <value>Structure: {0}</value>
+  </data>
+  <data name="StructureArchiveCRC32ProductBinding" xml:space="preserve">
+    <value>Structure, archive CRC-32, product binding, target rule, and image SHA-256 passed offline inspection.</value>
+  </data>
+  <data name="SupportAt" xml:space="preserve">
+    <value>support at {0}</value>
+  </data>
+  <data name="SupportFileNotSaved" xml:space="preserve">
+    <value>Support file not saved</value>
+  </data>
+  <data name="Target" xml:space="preserve">
+    <value>Target: {0}</value>
+  </data>
+  <data name="TargetHTITWB32LAFV42" xml:space="preserve">
+    <value>Target: {0} · HTIT-WB32LAF V4.2</value>
+  </data>
+  <data name="TargetNoDeviceSelected" xml:space="preserve">
+    <value>Target: no device selected</value>
+  </data>
+  <data name="TextFilesTxtTxt" xml:space="preserve">
+    <value>Text files (*.txt)|*.txt</value>
+  </data>
+  <data name="ThatConfirmationWasAlreadyUsed" xml:space="preserve">
+    <value>That confirmation was already used.</value>
+  </data>
+  <data name="TheAdapterTimingAndSideEffect" xml:space="preserve">
+    <value>The adapter timing and side-effect profile is incomplete.</value>
+  </data>
+  <data name="TheApprovedBoardWasWrittenBefore" xml:space="preserve">
+    <value>{0} The approved board was written before that, but the result was not verified.</value>
+  </data>
+  <data name="TheArchiveIsDamagedOrInconsistent" xml:space="preserve">
+    <value>The archive is damaged or inconsistent: an entry failed its CRC-32 or recorded-size check. Obtain a fresh copy; do not use this file.</value>
+  </data>
+  <data name="TheAttemptDidNotFinishReliably" xml:space="preserve">
+    <value>The attempt did not finish reliably. Do not retry automatically; review the original and recovery requirements.</value>
+  </data>
+  <data name="TheAttemptMayHaveChangedThe" xml:space="preserve">
+    <value>The attempt may have changed the device. Do not retry, reset or restore automatically. Review the exact original and fresh recovery authority.</value>
+  </data>
+  <data name="TheAttemptStoppedWhileACommand" xml:space="preserve">
+    <value>The attempt stopped while a command may have been in progress.</value>
+  </data>
+  <data name="TheAttemptWasCancelled" xml:space="preserve">
+    <value>The attempt was cancelled.</value>
+  </data>
+  <data name="TheAttemptWasCancelledAfterA" xml:space="preserve">
+    <value>The attempt was cancelled after a command may have reached the device.</value>
+  </data>
+  <data name="TheBoardDidNotAnswerThe" xml:space="preserve">
+    <value>The board did not answer the last check before writing.</value>
+  </data>
+  <data name="TheBoardIsNotRunningThe" xml:space="preserve">
+    <value>The board is not running the firmware this release expects, or the release files do not match the record. {0}</value>
+  </data>
+  <data name="TheBoardMayRestartSeveralTimes" xml:space="preserve">
+    <value>The board may restart several times during the check. This takes about a minute. Keep the board plugged in.</value>
+  </data>
+  <data name="TheBoardOrTheFlashTool" xml:space="preserve">
+    <value>The board or the flash tool did not respond as expected during preparation. No update was started. Contact {0} with this message and the time it happened.</value>
+  </data>
+  <data name="TheBoardWasNotContactedAsk" xml:space="preserve">
+    <value>The board was not contacted. Ask your administrator to install the Loader and its background worker together from the same approved package, then reopen the installed Loader.</value>
+  </data>
+  <data name="TheCandidateDoesNotMatchThe" xml:space="preserve">
+    <value>The candidate does not match the current product session and target rules.</value>
+  </data>
+  <data name="TheCandidateIsBuiltForA" xml:space="preserve">
+    <value>The candidate is built for a different Limited Underground system than the one selected.</value>
+  </data>
+  <data name="TheCandidateManifestIsNotAccepted" xml:space="preserve">
+    <value>The candidate manifest is not accepted. It must be canonical UTF-8 JSON with the supported schema, a known product, a valid target, a nonzero release generation, and the image SHA-256.</value>
+  </data>
+  <data name="TheCandidateSTargetIsNot" xml:space="preserve">
+    <value>The candidate's target is not in the selected system's accepted target rules.</value>
+  </data>
+  <data name="TheCandidateSignatureFieldIsEmpty" xml:space="preserve">
+    <value>The candidate signature field is empty.</value>
+  </data>
+  <data name="TheCheckRequestedARestartOf" xml:space="preserve">
+    <value>The check requested a restart of the existing firmware. You stopped before installation. If the board has not restarted normally, contact {0}.</value>
+  </data>
+  <data name="TheConnectedDeviceChangedOrReconnected" xml:space="preserve">
+    <value>The connected device changed or reconnected since it was selected, so the earlier selection and confirmation no longer apply.</value>
+  </data>
+  <data name="TheConnectionOrAuthorityChangedDuring" xml:space="preserve">
+    <value>The connection or authority changed during the attempt. </value>
+  </data>
+  <data name="TheDeviceConnectionReportedAFailure" xml:space="preserve">
+    <value>The device connection reported a failure while a command may have been in progress.</value>
+  </data>
+  <data name="TheDeviceDidNotFinishWithin" xml:space="preserve">
+    <value>The device did not finish within its time limit.</value>
+  </data>
+  <data name="TheDeviceOrAuthorityCheckCould" xml:space="preserve">
+    <value>The device or authority check could not be completed.</value>
+  </data>
+  <data name="TheFirmwareImageDoesNotMatch" xml:space="preserve">
+    <value>The firmware image does not match the SHA-256 recorded in its manifest. The file is corrupted or has been altered; do not use it.</value>
+  </data>
+  <data name="TheFirmwareImageInThisRelease" xml:space="preserve">
+    <value>The firmware image in this release does not fit the board's firmware area. {0}</value>
+  </data>
+  <data name="TheFirmwareImageLengthDoesNot" xml:space="preserve">
+    <value>The firmware image length does not match its manifest. The file is corrupted or has been altered; do not use it.</value>
+  </data>
+  <data name="TheFirmwareLoaderCannotVerifyIts" xml:space="preserve">
+    <value>The Firmware Loader cannot verify its protected recovery storage. Ask {0} to check setup.</value>
+  </data>
+  <data name="TheFirmwareLoaderPackageIsIncomplete" xml:space="preserve">
+    <value>The Firmware Loader package is incomplete or damaged. Ask for a verified copy of the package.</value>
+  </data>
+  <data name="TheFirmwareNowOnTheBoard" xml:space="preserve">
+    <value>The firmware now on the board is unconfirmed. This attempt used {0}, release generation {1}.</value>
+  </data>
+  <data name="TheIndependentlyVerifiedOriginalStartedCorrectly" xml:space="preserve">
+    <value>The independently verified original started correctly. Recovery does not make the attempted update successful.</value>
+  </data>
+  <data name="TheLoaderCouldNotReadOr" xml:space="preserve">
+    <value>The Loader could not read or safely save this PC's release check history. Keep the existing files and contact {0} before trying again.</value>
+  </data>
+  <data name="TheLoaderDidNotContactThe" xml:space="preserve">
+    <value>The Loader did not contact the board.</value>
+  </data>
+  <data name="TheLoaderLostContactWithThe" xml:space="preserve">
+    <value>The Loader lost contact with the update after you confirmed it, so the firmware now on the board is unconfirmed. Do not unplug, retry, reset or restore the board. Save a support file. {0}</value>
+  </data>
+  <data name="TheOperationTimeLimitExpiredBefore" xml:space="preserve">
+    <value>The operation time limit expired before writing started.</value>
+  </data>
+  <data name="ThePreviousAttemptWasInterruptedDo" xml:space="preserve">
+    <value>The previous attempt was interrupted. Do not retry or reconnect automatically. Review the exact original and recovery requirements before any new operation.</value>
+  </data>
+  <data name="ThePreviousFirmwareIsBackSave" xml:space="preserve">
+    <value>The previous firmware is back. Save a support file and report the failed install. {0}</value>
+  </data>
+  <data name="TheProductFileOrSessionChanged" xml:space="preserve">
+    <value>The product, file or session changed. Device selection and confirmation were cleared. Production installation remains unavailable.</value>
+  </data>
+  <data name="TheProductSessionChangedWhileThe" xml:space="preserve">
+    <value>The product session changed while the file was inspected. Choose the file again.</value>
+  </data>
+  <data name="TheProductSessionInspectedFileOr" xml:space="preserve">
+    <value>The product session, inspected file or release authority changed, expired or was revoked.</value>
+  </data>
+  <data name="TheQualificationReleaseInstallsOnlyOn" xml:space="preserve">
+    <value>The qualification release installs only on board A. Board A was not set on this PC.</value>
+  </data>
+  <data name="TheRecordNamesADifferentSigning" xml:space="preserve">
+    <value>The record names a different signing key. {0}</value>
+  </data>
+  <data name="TheRecordSRequiredBoardState" xml:space="preserve">
+    <value>The record's required board state is not readable. {0}</value>
+  </data>
+  <data name="TheRecoveryStorageIsInUse" xml:space="preserve">
+    <value>The recovery storage is in use or unavailable. Ask {0} to check the Firmware Loader setup.</value>
+  </data>
+  <data name="TheReleaseCouldNotBeVerified" xml:space="preserve">
+    <value>The release could not be verified for this board. Nothing was written. Keep the files together and contact {0}.</value>
+  </data>
+  <data name="TheReleaseExpiryOrSigningPolicy" xml:space="preserve">
+    <value>The release expiry or signing policy does not permit this install. Nothing was written. Ask {0} for the matching approved release.</value>
+  </data>
+  <data name="TheRequiredDeviceFileAuthorityOr" xml:space="preserve">
+    <value>The required device, file, authority or recovery checks are unavailable. No new operation was started.</value>
+  </data>
+  <data name="TheSafetyJournalCouldNotConfirm" xml:space="preserve">
+    <value> The safety journal could not confirm that it withdrew its record of this attempt, so another attempt may require recovery review.</value>
+  </data>
+  <data name="TheSafetyJournalCouldNotRecord" xml:space="preserve">
+    <value>The safety journal could not record the attempt before writing.</value>
+  </data>
+  <data name="TheSelectedBoard" xml:space="preserve">
+    <value>the selected board</value>
+  </data>
+  <data name="TheSelectedDeviceDoesNotMatch" xml:space="preserve">
+    <value>The selected device does not match the exact supported model, target and adapter.</value>
+  </data>
+  <data name="TheSelectedDeviceIsNoLonger" xml:space="preserve">
+    <value>The selected device is no longer connected.</value>
+  </data>
+  <data name="TheSelectedFileCouldNotBe" xml:space="preserve">
+    <value>The selected file could not be opened or read completely for read-only inspection. No verdict about its contents was reached.</value>
+  </data>
+  <data name="TheSelectedFileIsEmptyOr" xml:space="preserve">
+    <value>The selected file is empty or larger than the 20 MiB candidate limit.</value>
+  </data>
+  <data name="TheSelectedFileIsNotA" xml:space="preserve">
+    <value>The selected file is not a readable firmware candidate archive. A candidate contains exactly manifest.json, image.bin, and manifest.sig.</value>
+  </data>
+  <data name="TheSelectedProductDoesNotHave" xml:space="preserve">
+    <value>The selected product does not have an active inspection provider.</value>
+  </data>
+  <data name="TheSignatureDoesNotMatchThe" xml:space="preserve">
+    <value>The signature does not match the owner's key. {0}</value>
+  </data>
+  <data name="TheSupportFileCouldNotBe" xml:space="preserve">
+    <value>The support file could not be saved there. Choose another folder.</value>
+  </data>
+  <data name="TheWrittenImageChecksumProtectedRegions" xml:space="preserve">
+    <value>The written image checksum, protected regions and startup checks passed for this attempt. Field and release acceptance remain separate.</value>
+  </data>
+  <data name="ThisPCSClockIsEarlier" xml:space="preserve">
+    <value>This PC's clock is earlier than a previous check, or this release is older than one already used on this PC. Nothing was written. Check that the Windows date and time are correct. If they are, contact {0}.</value>
+  </data>
+  <data name="ThisPreflightFailedAndAnEarlier" xml:space="preserve">
+    <value>This preflight failed, and an earlier attempt remains unresolved. Review the original and recovery requirements; do not retry automatically.</value>
+  </data>
+  <data name="ThisReleaseDoesNotMatchThe" xml:space="preserve">
+    <value>This release does not match the supported board or firmware layout. Nothing was written. Ask {0} for the matching approved release.</value>
+  </data>
+  <data name="ThisSelectionDidNotStartA" xml:space="preserve">
+    <value>This selection did not start a new write, but an earlier attempt remains unresolved. Do not retry automatically. Review the original and recovery requirements.</value>
+  </data>
+  <data name="TickTheConfirmationBoxThenPress" xml:space="preserve">
+    <value>Tick the confirmation box, then press the button to start. Keep the board plugged in.</value>
+  </data>
+  <data name="ToTryAgainChooseInstallSigned" xml:space="preserve">
+    <value>To try again, choose Install signed qualification release.</value>
+  </data>
+  <data name="TrustedReleaseAdmissionAndASupported" xml:space="preserve">
+    <value>Trusted release admission and a supported device adapter are not configured. Bundle inspection does not authorize an update.</value>
+  </data>
+  <data name="UpdateVerified" xml:space="preserve">
+    <value>Update verified</value>
+  </data>
+  <data name="UpdatingTheAssignedBoard" xml:space="preserve">
+    <value>Updating the assigned board</value>
+  </data>
+  <data name="UseAllFourFilesFromThe" xml:space="preserve">
+    <value>Use all four files from the assigned signed release.</value>
+  </data>
+  <data name="Verified" xml:space="preserve">
+    <value>Verified</value>
+  </data>
+  <data name="VerifyTheWrittenBytes" xml:space="preserve">
+    <value>Verify the written bytes</value>
+  </data>
+  <data name="WaitingForTheExactFirmwareIdentity" xml:space="preserve">
+    <value>Waiting for the exact firmware identity and health checks. A generic heartbeat is insufficient.</value>
+  </data>
+  <data name="WindowsAccountNotApproved" xml:space="preserve">
+    <value>Windows account not approved</value>
+  </data>
+  <data name="WriteConfirmed" xml:space="preserve">
+    <value>Write confirmed: {0}</value>
+  </data>
+  <data name="WriteProgressIsNotVerificationDo" xml:space="preserve">
+    <value>Write progress is not verification. Do not disconnect. Cancellation may leave an uncertain outcome.</value>
+  </data>
+  <data name="WriteStarted" xml:space="preserve">
+    <value>Write started: {0}</value>
+  </data>
+  <data name="WriteTheFirmware" xml:space="preserve">
+    <value>Write the firmware</value>
+  </data>
+  <data name="WritingUpdate" xml:space="preserve">
+    <value>Writing update</value>
+  </data>
+  <data name="WrittenVerifyingBytes" xml:space="preserve">
+    <value>Written — verifying bytes</value>
+  </data>
+  <data name="Yes" xml:space="preserve">
+    <value>yes</value>
+  </data>
+</root>
