@@ -166,7 +166,7 @@ internal static class RecoveryRecordResolverTests
         Require(!c.Unresolved, "record no longer unresolved");
         Require(File.ReadAllBytes(Path.Combine(c.Report, "uncertainty.json")).AsSpan().SequenceEqual(record), "exact copy of the old record kept");
         var report = File.ReadAllText(Path.Combine(c.Report, "resolution.txt"));
-        Require(report.Contains("the original image (nothing was written)", StringComparison.Ordinal) && report.Contains("Release generation: 3", StringComparison.Ordinal), "report: " + report);
+        Require(report.Contains("Firmware area matched: the original image (the image the board held before the attempt;", StringComparison.Ordinal) && !report.Contains("nothing was written", StringComparison.Ordinal) && report.Contains("Release generation: 3", StringComparison.Ordinal), "report: " + report);
         Require(!report.Contains(EsptoolHostUpdateAdapterTests.FakeHelper.ApprovedMac, StringComparison.OrdinalIgnoreCase) &&
             !report.Contains("COM", StringComparison.Ordinal) && !report.Contains(c.Root, StringComparison.OrdinalIgnoreCase), "no MAC, port or path in the report");
         Require(c.Helper.Flash.AsSpan().SequenceEqual(before), "board unchanged");

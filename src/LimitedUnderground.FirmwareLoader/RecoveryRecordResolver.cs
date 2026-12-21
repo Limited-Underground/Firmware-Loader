@@ -98,7 +98,7 @@ internal static class RecoveryRecordResolver
                 "Resolved (UTC): " + now.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"),
                 "Loader version: " + LoaderVersion(),
                 "Board: the approved board (identity checked against this PC's assignment)",
-                "Firmware area matched: " + (matched == "original" ? "the original image (nothing was written)" : "the attempted update (written completely)"),
+                "Firmware area matched: " + (matched == "original" ? "the original image (the image the board held before the attempt; it may never have been overwritten, or it was written back)" : "the attempted update (written completely)"),
                 "Release generation: " + generation,
                 "Image SHA-256: " + imageSha,
                 "Previous record kept as: uncertainty.json", "")));
@@ -110,7 +110,7 @@ internal static class RecoveryRecordResolver
         if (!store.ResolveReviewed(record))
             return No(40, "Recovery storage changed", "The record changed or could not be updated safely. A copy is in the report folder.");
         return new(0, "Record resolved", matched == "original"
-            ? "The approved board still runs its original firmware, so nothing was written. The attempt is closed; installs can run again."
+            ? "The approved board holds its original firmware image (either nothing was overwritten or the original was written back). The attempt is closed; installs can run again."
             : "The approved board runs the complete attempted update. The attempt is closed; installs can run again.");
     }
 
