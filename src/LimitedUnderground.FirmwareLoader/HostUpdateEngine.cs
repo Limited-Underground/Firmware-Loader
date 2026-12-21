@@ -95,6 +95,9 @@ internal sealed class HostUpdateEngine
     internal HostUpdateState State { get; private set; }
     internal string Refusal { get; private set; } = "";
     internal bool BytesVerified { get; private set; }
+    // I-408: how many start-up checks may run after verified bytes, and how many did.
+    internal const int StartupCheckAttempts = 3;
+    internal int StartupChecks { get; private set; }
     // The write command returned and its own chip checksum matched (I-285 stop wording).
     internal bool WriteConfirmed { get; private set; }
     internal HostBindingFault BindingFault { get; private set; }
@@ -298,12 +301,39 @@ internal sealed class HostUpdateEngine
             { Stop("independent-readback"); return; }
             BytesVerified = true;
             State = recovery ? HostUpdateState.RecoveryBootWait : HostUpdateState.BootWait;
-            budget = Remaining(profile.BootMilliseconds);
-            phaseStart = milliseconds();
-            var boot = Submit(() => adapter.BootAsync(selection!, commandCancellation.Token));
-            pending = boot;
-            var startup = await boot.WaitAsync(TimeSpan.FromMilliseconds(budget), commandCancellation.Token).ConfigureAwait(false);
-            CheckPhase(phaseStart, budget);
+            HostBootResult startup;
+            for (int attempt = 1; ; attempt++)
+            {
+                budget = Remaining(profile.BootMilliseconds);
+                phaseStart = milliseconds();
+                // Not disposed here: it must stay linked, so the stop in finally still ends a check
+                // that is running when the engine stops (disposing it would unlink it).
+                var attemptCancellation = CancellationTokenSource.CreateLinkedTokenSource(commandCancellation.Token);
+                var boot = Submit(() => adapter.BootAsync(selection!, attemptCancellation.Token));
+                pending = boot;
+                StartupChecks = attempt;
+                try
+                {
+                    startup = await boot.WaitAsync(TimeSpan.FromMilliseconds(budget), commandCancellation.Token).ConfigureAwait(false);
+                    CheckPhase(phaseStart, budget);
+                    break;
+                }
+                // I-408: the bytes are verified and the start-up check only restarts the board and
+                // reads its log, so a check that ran out of time (a busy PC) is repeated, up to
+                // StartupCheckAttempts in all, each with its own phase budget inside the total.
+                // The engine's own cancellation is never retried, and a new check is sent only
+                // after the timed-out one has ended; one that cannot be stopped ends the attempt.
+                catch (Exception ex) when (attempt < StartupCheckAttempts && !cancel.IsCancellationRequested &&
+                    ex is TimeoutException or OperationCanceledException)
+                {
+                    attemptCancellation.Cancel();
+                    int wait = Remaining(profile.BootMilliseconds);
+                    await Task.WhenAny(boot, Task.Delay(wait, CancellationToken.None)).ConfigureAwait(false);
+                    if (!boot.IsCompleted) throw new TimeoutException();
+                    if (boot.Exception?.InnerException is HostBoardChangedException) throw new HostBoardChangedException();
+                    if (cancel.IsCancellationRequested) throw new OperationCanceledException();
+                }
+            }
             if (!CheckBinding()) { Stop("changed-after-boot"); return; }
             if (startup.ImageDigest != release.Manifest.ImageDigest || !startup.Healthy || !startup.ProtectedStateMatches)
             { Stop("boot-identity-health"); return; }

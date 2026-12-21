@@ -292,11 +292,11 @@ internal static class LoaderUpdateUiTests
         var report = m.SupportReport(new DateTimeOffset(2026, 11, 13, 12, 0, 0, TimeSpan.Zero), "test-version");
         foreach (var expected in new[] { "Created (UTC): 2026-11-13 12:00:00", "Loader version: test-version", "Session: simulated review",
                      "Steps: Check the board: done; Write the firmware: done; Verify the written bytes: stopped here; Check that it starts: not reached",
-                     "Write started: yes", "Bytes verified: no", "Stop reason code: independent-readback", "Image SHA-256: " + f.Manifest.ImageDigest })
+                     "Write started: yes", "Bytes verified: no", "Start-up checks: 0", "Stop reason code: independent-readback", "Image SHA-256: " + f.Manifest.ImageDigest })
             Require(report.Contains(expected, StringComparison.Ordinal), "support file field: " + expected);
         // Only fixed labelled lines: every line is one of the known fields.
         var labels = new[] { "Limited Underground Firmware Loader - support file", "Created (UTC):", "Loader version:", "Session:", "Mode:", "Status:", "Detail:", "Steps:",
-            "Earlier attempt unresolved:", "Engine state:", "Stop reason code:", "Binding check:", "Write started:", "Bytes verified:",
+            "Earlier attempt unresolved:", "Engine state:", "Stop reason code:", "Binding check:", "Write started:", "Bytes verified:", "Start-up checks:",
             "Safety journal kept its record:", "Release generation:", "Release compatibility:", "Image bytes:", "Image SHA-256:" };
         foreach (var line in report.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries))
             Require(labels.Any(l => line.StartsWith(l, StringComparison.Ordinal)), "unexpected support file line");
