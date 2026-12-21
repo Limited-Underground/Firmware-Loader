@@ -6,7 +6,7 @@ Qualification is limited to the boards and signed releases approved for this PC.
 
 ## Install and open
 
-1. Use the Windows 11 Pro 25H2 x64 PC agreed with your coordinator. Keep the package folders together. Give your administrator the approved package manifest SHA-256 received separately from the package and the approved private assignment file.
+1. Use the Windows 11 Pro 25H2 x64 PC agreed with your coordinator. Keep the package folders together. Keep the package where your assigned Windows account can read it (for example in that account's Documents); you choose its firmware folders in the Loader window. Only the private assignment file is kept away from your account. Give your administrator the approved package manifest SHA-256 received separately from the package and the approved private assignment file.
 2. Ask the administrator to verify the installer SHA-256, Authenticode status and expected signer thumbprint before setup. For the first clean-Windows acceptance, the owner trusts the D-141 public test certificate only on that computer. If verification fails, stop and ask for a verified package.
 3. The administrator opens PowerShell 7 as administrator and runs the approved setup command with the package folder, independent manifest SHA-256 and private assignment file. The setup requires the x64 .NET 10 Windows Desktop Runtime and PowerShell 7.5 or later on the test PC. If setup reports a missing prerequisite or refuses the package or assignment, give the message to your coordinator.
    ```powershell
