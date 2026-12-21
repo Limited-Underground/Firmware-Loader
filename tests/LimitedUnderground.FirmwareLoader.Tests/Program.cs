@@ -27,6 +27,7 @@ var tests = new (string Name, Action Run)[]
     ("all operational capabilities remain false", AllOperationalCapabilitiesRemainFalse),
     ("UI exposes chooser and disabled operation", UiExposesChooserAndDisabledOperation),
     ("I-122 window text comes from UiText.resx, none is written in the XAML", WindowTextComesFromResources),
+    ("I-122 messages built in code come from Messages.resx, no user-facing literal is left in the window code", CodeMessagesComeFromResources),
     ("source contains no hardware mutation adapter", SourceContainsNoHardwareMutationAdapter),
     ("Trail candidate is inspected without admission", TrailCandidateIsInspectedWithoutAdmission),
     ("cross-product candidate is blocked", CrossProductCandidateIsBlocked),
@@ -222,13 +223,16 @@ void UiExposesChooserAndDisabledOperation()
     Require(!xaml.Contains("File path", StringComparison.OrdinalIgnoreCase), "path omitted from UI");
     Require(!codeBehind.Contains("Exception.Message", StringComparison.Ordinal), "exception text withheld");
     Require(codeBehind.Contains("session.Dispose();", StringComparison.Ordinal), "window closes session");
+    // I-122 step 2: the messages the code shows are in Messages.resx; the code names their keys.
+    var messages = File.ReadAllText(Path.Combine(repositoryRoot, "src", "LimitedUnderground.FirmwareLoader", "Messages.resx"));
     Require(codeBehind.Contains("MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes", StringComparison.Ordinal) &&
-        codeBehind.Contains("interrupts the running firmware", StringComparison.Ordinal) &&
-        codeBehind.Contains("temporary program in RAM", StringComparison.Ordinal) &&
-        !codeBehind.Contains("without changing it", StringComparison.Ordinal), "inspection warning defaults to no");
-    Require(codeBehind.Contains("ShowDailyCancelled();", StringComparison.Ordinal) && codeBehind.Contains("Cancelled — nothing was written", StringComparison.Ordinal),
+        messages.Contains("interrupts the running firmware", StringComparison.Ordinal) &&
+        messages.Contains("temporary program in RAM", StringComparison.Ordinal) &&
+        !messages.Contains("without changing it", StringComparison.Ordinal), "inspection warning defaults to no");
+    Require(codeBehind.Contains("ShowDailyCancelled();", StringComparison.Ordinal) && Msg.T("CancelledNothingWasWritten") == "Cancelled — nothing was written",
         "tester flow says nothing was written when the tester cancels");
-    Require(!codeBehind.Contains("legacy board A", StringComparison.Ordinal) && !xaml.Contains("Provider not implemented", StringComparison.Ordinal),
+    Require(!codeBehind.Contains("legacy board A", StringComparison.Ordinal) && !messages.Contains("legacy board A", StringComparison.Ordinal) &&
+        !xaml.Contains("Provider not implemented", StringComparison.Ordinal),
         "no engineering wording on the tester screens");
 }
 
@@ -251,6 +255,112 @@ void WindowTextComesFromResources()
         foreach (System.Text.RegularExpressions.Match used in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"UiText\.(\w+)\}"))
             Require(keys.Contains(used.Groups[1].Value), "XAML names an existing key: " + used.Groups[1].Value);
     }
+}
+
+void CodeMessagesComeFromResources()
+{
+    var folder = Path.Combine(repositoryRoot, "src", "LimitedUnderground.FirmwareLoader");
+    var resx = System.Xml.Linq.XDocument.Load(Path.Combine(folder, "Messages.resx"));
+    var entries = resx.Root!.Elements("data").ToDictionary(d => (string)d.Attribute("name")!, d => (string)d.Element("value")!);
+    Require(entries.Count > 200, "Messages.resx holds the code's messages");
+    // Every key the code names exists, and every message is used.
+    var used = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var file in Directory.EnumerateFiles(folder, "*.cs"))
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"Msg\.[TF]\(""(\w+)"""))
+            used.Add(m.Groups[1].Value);
+    foreach (var key in used) Require(entries.ContainsKey(key), "Messages.resx has the key the code names: " + key);
+    foreach (var key in entries.Keys) Require(used.Contains(key), "message is used by the code: " + key);
+    // Every message loads, and its {0} places are well formed.
+    var filler = Enumerable.Range(0, 6).Select(i => (object?)("<" + i + ">")).ToArray();
+    foreach (var key in entries.Keys)
+    {
+        Require(Msg.T(key) == entries[key] && entries[key].Trim().Length > 0, "message loads: " + key);
+        try { _ = Msg.F(key, filler); } catch (FormatException) { Require(false, "message places are well formed: " + key); }
+    }
+    Require(LoaderUpdateWorkflow.SupportContact == "Email the support file and a short description of what happened to admin@limitedunderground.com.", "filled message reads back");
+    // The window code holds no user-facing literal: only keys, codes, file names and a short reviewed list.
+    var allowed = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "admin@limitedunderground.com", "LimitedUnderground.FirmwareLoader.Qualification", "LU-QUALIFICATION-BOARD-V1\n",
+        "T-0043\n0\n0\n", "HTIT-WB32LAF V4.2", "Restoring the previous firmware uses its own signed release (L8).", "composition refused",
+    };
+    foreach (var name in new[] { "LoaderUpdateWorkflow.cs", "MainWindow.xaml.cs", "QualificationInstall.cs", "LoaderUpdatePanel.xaml.cs", "OfflineBundleInspectionWorkflow.cs" })
+    {
+        var source = File.ReadAllText(Path.Combine(folder, name));
+        foreach (var (text, start) in CSharpStringLiterals(source))
+        {
+            var before = source[..start].TrimEnd();
+            if (before.EndsWith("Msg.T(", StringComparison.Ordinal) || before.EndsWith("Msg.F(", StringComparison.Ordinal)) continue;
+            if (allowed.Contains(text) || !text.Any(char.IsLetter)) continue;
+            if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^[a-z0-9][a-z0-9\-_.:]*$") ||
+                System.Text.RegularExpressions.Regex.IsMatch(text, @"^[a-z0-9\-_ ]+\.(txt|json|bin|sig)$")) continue;      // codes and file names
+            bool words = System.Text.RegularExpressions.Regex.IsMatch(text, @"[A-Za-z]{2,}[^A-Za-z{}]+[A-Za-z]") ||
+                System.Text.RegularExpressions.Regex.IsMatch(text, @"^[A-Z][a-z]");
+            Require(!words, "user-facing literal in " + name + ": " + text);
+        }
+    }
+}
+
+// The text of every string literal in C# source (interpolation places removed, nested literals
+// listed too), with where it starts. Comments and character literals are skipped.
+static List<(string Text, int Start)> CSharpStringLiterals(string s)
+{
+    var found = new List<(string, int)>();
+    int i = 0;
+    while (i < s.Length)
+    {
+        if (s[i] == '/' && i + 1 < s.Length && s[i + 1] == '/') { i = s.IndexOf('\n', i) is var e && e < 0 ? s.Length : e; continue; }
+        if (s[i] == '/' && i + 1 < s.Length && s[i + 1] == '*') { i = s.IndexOf("*/", i + 2, StringComparison.Ordinal) + 2; continue; }
+        if (s[i] == '\'') { i = s.IndexOf('\'', s[i + 1] == '\\' ? i + 3 : i + 2) + 1; continue; }
+        if (s[i] == '"' || ((s[i] == '$' || s[i] == '@') && i + 1 < s.Length && (s[i + 1] == '"' || ((s[i + 1] == '$' || s[i + 1] == '@') && s[i + 2] == '"'))))
+        {
+            if (s[i] != '"' && i > 0 && (char.IsLetterOrDigit(s[i - 1]) || s[i - 1] == '_')) { i++; continue; }
+            i = ReadLiteral(s, i, found);
+            continue;
+        }
+        i++;
+    }
+    return found;
+}
+
+static int ReadLiteral(string s, int start, List<(string, int)> found)
+{
+    int j = start; bool interpolated = false, verbatim = false;
+    while (s[j] != '"') { if (s[j] == '$') interpolated = true; else verbatim = true; j++; }
+    j++;
+    var text = new System.Text.StringBuilder();
+    while (true)
+    {
+        char c = s[j];
+        if (c == '"') { if (verbatim && s[j + 1] == '"') { text.Append('"'); j += 2; continue; } j++; break; }
+        if (c == '\\' && !verbatim)
+        {
+            char n = s[j + 1];
+            if (n == 'u') { text.Append((char)Convert.ToInt32(s.Substring(j + 2, 4), 16)); j += 6; continue; }
+            text.Append(n switch { 'n' => '\n', 'r' => '\r', 't' => '\t', '0' => '\0', _ => n }); j += 2; continue;
+        }
+        if (interpolated && c == '{')
+        {
+            if (s[j + 1] == '{') { text.Append('{'); j += 2; continue; }
+            int depth = 0; j++;
+            while (true)
+            {
+                char d = s[j];
+                if (d == '"' || ((d == '$' || d == '@') && s[j + 1] == '"')) { j = ReadLiteral(s, j, found); continue; }
+                if (d == '\'') { j = s.IndexOf('\'', s[j + 1] == '\\' ? j + 3 : j + 2) + 1; continue; }
+                if (d is '(' or '[' or '{') depth++;
+                else if (d is ')' or ']') depth--;
+                else if (d == '}') { if (depth == 0) break; depth--; }
+                j++;
+            }
+            text.Append(' ');
+            j++; continue;
+        }
+        if (interpolated && c == '}' && s[j + 1] == '}') { text.Append('}'); j += 2; continue; }
+        text.Append(c); j++;
+    }
+    found.Add((text.ToString(), start));
+    return j;
 }
 
 void SourceContainsNoHardwareMutationAdapter()

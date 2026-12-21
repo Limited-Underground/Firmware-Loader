@@ -46,9 +46,9 @@ public partial class LoaderUpdatePanel : UserControl
     }
     internal static SaveFileDialog SupportFileDialog(DateTimeOffset now) => new()
     {
-        Title = "Save a support file",
+        Title = Msg.T("SaveASupportFile"),
         FileName = $"loader-support-{now.UtcDateTime:yyyyMMdd-HHmmss}.txt",
-        Filter = "Text files (*.txt)|*.txt",
+        Filter = Msg.T("TextFilesTxtTxt"),
         AddExtension = true,
         OverwritePrompt = true,
         InitialDirectory = SupportFileFolder(),
@@ -64,8 +64,8 @@ public partial class LoaderUpdatePanel : UserControl
         try { File.WriteAllText(dialog.FileName, text(now)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(owner!, "The support file could not be saved there. Choose another folder.",
-                "Support file not saved", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(owner!, Msg.T("TheSupportFileCouldNotBe"),
+                Msg.T("SupportFileNotSaved"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

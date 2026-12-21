@@ -16,6 +16,7 @@
   <ItemGroup>
     <!-- I-122: fixed window text, read through UiText.cs (used from XAML with x:Static). -->
     <EmbeddedResource Update="UiText.resx" LogicalName="LimitedUnderground.FirmwareLoader.UiText.resources" />
+    <EmbeddedResource Update="Messages.resx" LogicalName="LimitedUnderground.FirmwareLoader.Messages.resources" />
   </ItemGroup>
   <ItemGroup Condition="'$(LoaderRuntimeStage)' != ''">
     <EmbeddedResource Include="$(LoaderRuntimeStage)\runtime-files.json" LogicalName="LimitedUnderground.FirmwareLoader.FlashRuntimePins" />

@@ -56,8 +56,8 @@ public partial class MainWindow : Window
 
         var dialog = new OpenFileDialog
         {
-            Title = "Choose a firmware candidate to inspect",
-            Filter = "Firmware candidate archives (*.zip)|*.zip|All files (*.*)|*.*",
+            Title = Msg.T("ChooseAFirmwareCandidateToInspect"),
+            Filter = Msg.T("FirmwareCandidateArchivesZipZipAll"),
             CheckFileExists = true,
             AddToRecent = false,
             Multiselect = false,
@@ -95,23 +95,23 @@ public partial class MainWindow : Window
     {
         InspectionHeading.Text = outcome.Heading;
         InspectionSummary.Text = outcome.Summary;
-        InspectionProduct.Text = $"Product: {outcome.ProductKey}";
-        InspectionTarget.Text = $"Target: {outcome.TargetKey}";
-        InspectionGeneration.Text = $"Release generation: {outcome.ReleaseGeneration}";
-        InspectionImageBytes.Text = $"Image bytes: {outcome.ImageBytes}";
-        InspectionStructure.Text = $"Structure: {outcome.StructureStatus}";
+        InspectionProduct.Text = Msg.F("Product", outcome.ProductKey);
+        InspectionTarget.Text = Msg.F("Target", outcome.TargetKey);
+        InspectionGeneration.Text = Msg.F("ReleaseGeneration", outcome.ReleaseGeneration);
+        InspectionImageBytes.Text = Msg.F("ImageBytes", outcome.ImageBytes);
+        InspectionStructure.Text = Msg.F("Structure", outcome.StructureStatus);
         InspectionDigest.Text = outcome.Published
-            ? $"Image SHA-256: {outcome.ImageDigestStatus} — {outcome.ImageSha256}"
-            : $"Image SHA-256: {outcome.ImageDigestStatus}";
-        InspectionSignature.Text = $"Signature: {outcome.SignatureStatus}";
-        InspectionTrust.Text = $"Signer trust: {outcome.SignerTrustStatus}";
-        InspectionAdmission.Text = $"Installation admission: {outcome.AdmissionStatus}";
+            ? Msg.F("ImageSHA2562", outcome.ImageDigestStatus, outcome.ImageSha256)
+            : Msg.F("ImageSHA256", outcome.ImageDigestStatus);
+        InspectionSignature.Text = Msg.F("Signature", outcome.SignatureStatus);
+        InspectionTrust.Text = Msg.F("SignerTrust", outcome.SignerTrustStatus);
+        InspectionAdmission.Text = Msg.F("InstallationAdmission", outcome.AdmissionStatus);
         InspectionResultPanel.Visibility = Visibility.Visible;
         InspectionHeading.Focus();
     }
 
-    private const string PreviewFooter = "Checking the board restarts it. Installing firmware requires a separate confirmation.";
-    private const string QualificationFooter = "QUALIFICATION INSTALL — board A only. Confirm the board and release before starting the write.";
+    private static string PreviewFooter => Msg.T("CheckingTheBoardRestartsItInstalling");
+    private static string QualificationFooter => Msg.T("QUALIFICATIONINSTALLBoardAOnlyConfirm");
 
     private void ClearInspection()
     {
@@ -157,7 +157,7 @@ public partial class MainWindow : Window
         SelectedProductName.Text = snapshot.Product.DisplayName;
         SelectedProductDescription.Text = snapshot.Product.Description;
         SelectedProductStatus.Text = snapshot.OfflineBundleInspectionAvailable
-            ? "Connect only your assigned MeshTrail board, then choose Install signed qualification release. The Loader asks before restarting the board to check it and again before installing firmware."
+            ? Msg.T("ConnectOnlyYourAssignedMeshTrailBoard")
             : snapshot.Status;
         ContinueButton.IsEnabled = snapshot.OfflineBundleInspectionAvailable;
         InstallReleaseButton.IsEnabled = snapshot.OfflineBundleInspectionAvailable;
@@ -165,15 +165,12 @@ public partial class MainWindow : Window
 
     private BoardCheckConsent ConfirmBoardCheck()
     {
-        const string message = "Connect only your assigned MeshTrail board. Checking it interrupts the running firmware. " +
-            "The Loader will reset the board into download mode and run a temporary program in RAM to read its identity and checksums. " +
-            "It will request a normal restart after each check.\n\n" +
-            "This does not install firmware. You will be asked separately before a write.\n\nRestart and check the board now?";
-        if (MessageBox.Show(this, message, "Restart and check the board", MessageBoxButton.YesNo,
+        string message = Msg.T("ConnectOnlyYourAssignedMeshTrailBoard2");
+        if (MessageBox.Show(this, message, Msg.T("RestartAndCheckTheBoard"), MessageBoxButton.YesNo,
             MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
             return BoardCheckConsent.Granted;
 
-        ShowInstallMessage("Board check cancelled", "The Loader did not contact the board.");
+        ShowInstallMessage(Msg.T("BoardCheckCancelled"), Msg.T("TheLoaderDidNotContactThe"));
         return BoardCheckConsent.Declined;
     }
 
@@ -193,16 +190,16 @@ public partial class MainWindow : Window
         string helper = Path.Combine(AppContext.BaseDirectory, "flash-helper", "lu_flash_helper.py");
         if (runtime is null || !ProcessFlashHelperRunner.FileMatches(helper, BenchFlash.HelperSha256))
         {
-            ShowInstallMessage("Flash tool unavailable", "The Firmware Loader package is incomplete or damaged. Ask for a verified copy of the package.");
+            ShowInstallMessage(Msg.T("FlashToolUnavailable"), Msg.T("TheFirmwareLoaderPackageIsIncomplete"));
             return;
         }
         try { _ = MachineRecoveryStorePolicy.Open(); }
         catch (Exception)
         {
-            ShowInstallMessage("Recovery storage unavailable", "Run the Firmware Loader setup. If you already did, ask an administrator to check the recovery storage.");
+            ShowInstallMessage(Msg.T("RecoveryStorageUnavailable"), Msg.T("RunTheFirmwareLoaderSetupIf"));
             return;
         }
-        var dialog = new OpenFolderDialog { Title = "Choose the signed release folder", Multiselect = false };
+        var dialog = new OpenFolderDialog { Title = Msg.T("ChooseTheSignedReleaseFolder"), Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
 
         var consent = ConfirmBoardCheck();
@@ -211,14 +208,14 @@ public partial class MainWindow : Window
         var install = runtime.CreateHelperInstall(helper);
         var board = BenchFlash.CreateBoard(new ProcessFlashHelperRunner(install));
         InstallReleaseButton.IsEnabled = false;
-        ShowInstallMessage("Step 1 of 4: checking the release and the board", "The board may restart several times during the check. This takes about a minute. Keep the board plugged in.");
+        ShowInstallMessage(Msg.T("Step1Of4CheckingThe"), Msg.T("TheBoardMayRestartSeveralTimes"));
         try
         {
             var prepared = await QualificationInstaller.PrepareAsync(session, dialog.FolderName, consent, board, pin,
                 MachineRecoveryStorePolicy.Open, BenchFlash.HelperSha256, install.PythonSha256, ReleaseTrustAnchor.PublicKeySpki(),
                 () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                () => MessageBox.Show(this, "No board A is set on this PC yet. Set the connected board as board A? Only board A can install the qualification release, and this cannot be changed from the Loader later.",
-                    "Set board A", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes,
+                () => MessageBox.Show(this, Msg.T("NoBoardAIsSetOn"),
+                    Msg.T("SetBoardA"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes,
                 CancellationToken.None);
             ShowInstallMessage(prepared.Heading, prepared.Detail);
             if (prepared.Workflow is not null)
@@ -230,7 +227,7 @@ public partial class MainWindow : Window
         }
         catch (Exception)
         {
-            ShowInstallMessage("Preparation stopped", "The board or the flash tool did not respond as expected during preparation. No update was started. Contact " + LoaderUpdateWorkflow.SupportAt + " with this message and the time it happened.");
+            ShowInstallMessage(Msg.T("PreparationStopped"), Msg.F("TheBoardOrTheFlashTool", LoaderUpdateWorkflow.SupportAt));
         }
         finally
         {
@@ -247,16 +244,16 @@ public partial class MainWindow : Window
         int task = DailyLoaderClient.TaskAccess();
         if (task != 0)
         {
-            ShowDailyStop("Daily qualification unavailable",
-                $"Nothing was written. This PC is not set up for your Windows account. Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: T-{task:X8}.", false);
+            ShowDailyStop(Msg.T("DailyQualificationUnavailable"),
+                Msg.F("NothingWasWrittenThisPCIs", LoaderUpdateWorkflow.SupportAt, task), false);
             return;
         }
-        var dialog = new OpenFolderDialog { Title = "Choose the signed release folder", Multiselect = false };
+        var dialog = new OpenFolderDialog { Title = Msg.T("ChooseTheSignedReleaseFolder"), Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
         var files = QualificationReleaseFiles.TryRead(dialog.FolderName);
         if (files is null)
         {
-            ShowDailyStop("Release folder not usable", "Nothing was written. Choose the assigned signed release folder (firmware\\install, or firmware\\restore when told to restore) and keep its four files together: release.json, release.sig, raw.bin and padded.bin.", false);
+            ShowDailyStop(Msg.T("ReleaseFolderNotUsable"), Msg.T("NothingWasWrittenChooseTheAssigned"), false);
             return;
         }
 
@@ -266,8 +263,8 @@ public partial class MainWindow : Window
         dailyCancellation = lifetime;
         var cancellation = lifetime.Token;
         InstallReleaseButton.IsEnabled = ContinueButton.IsEnabled = BackButton.IsEnabled = false;
-        SafetyFooter.Text = "QUALIFICATION INSTALL — approved MeshTrail boards only. A write requires your confirmation.";
-        ShowInstallMessage("Checking the release and board", "Keep the board plugged in while it restarts during the check. The first check after the PC starts can take a few minutes.");
+        SafetyFooter.Text = Msg.T("QUALIFICATIONINSTALLApprovedMeshTrailBoardsOnly");
+        ShowInstallMessage(Msg.T("CheckingTheReleaseAndBoard"), Msg.T("KeepTheBoardPluggedInWhile"));
         bool confirmationSent = false;
         QualificationOperationStatus? last = null;
         try
@@ -278,13 +275,12 @@ public partial class MainWindow : Window
             {
                 if (connection.Reference == DailyLoaderClient.VersionMismatch)
                 {
-                    ShowDailyStop("Firmware Loader versions do not match",
-                        "The board was not contacted. Ask your administrator to install the Loader and its background worker " +
-                        "together from the same approved package, then reopen the installed Loader.", false);
+                    ShowDailyStop(Msg.T("FirmwareLoaderVersionsDoNotMatch"),
+                        Msg.T("TheBoardWasNotContactedAsk"), false);
                     return;
                 }
-                ShowDailyStop("Daily qualification unavailable",
-                    $"Nothing was written. Ask {LoaderUpdateWorkflow.SupportAt} to check the setup and the Windows account assigned to this PC. Reference: {connection.Reference}.", false);
+                ShowDailyStop(Msg.T("DailyQualificationUnavailable"),
+                    Msg.F("NothingWasWrittenAskToCheck", LoaderUpdateWorkflow.SupportAt, connection.Reference), false);
                 return;
             }
             var ready = last = await worker.CheckBoardAsync(files, consent, cancellation);
@@ -295,8 +291,8 @@ public partial class MainWindow : Window
             }
             ShowInstallMessage(ready.Heading, ready.Detail);
             if (MessageBox.Show(this,
-                $"Choose {ready.BoardLabel} for this attempt. Make sure only the assigned board is connected.",
-                "Choose the board", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+                Msg.F("ChooseForThisAttemptMakeSure", ready.BoardLabel),
+                Msg.T("ChooseTheBoard"), MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
             {
                 ShowDailyCancelled();
                 return;
@@ -310,14 +306,14 @@ public partial class MainWindow : Window
             }
             ShowInstallMessage(selected.Heading, selected.Detail);
             if (MessageBox.Show(this,
-                selected.ReleaseSummary + "\n\nConfirm this board and signed release for one attempt.",
-                "Confirm firmware update", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                selected.ReleaseSummary + Msg.T("ConfirmThisBoardAndSignedRelease"),
+                Msg.T("ConfirmFirmwareUpdate"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             {
                 ShowDailyCancelled();
                 return;
             }
 
-            ShowInstallMessage("Updating the assigned board", "Keep the cable connected while the Loader writes, verifies the firmware and checks startup.");
+            ShowInstallMessage(Msg.T("UpdatingTheAssignedBoard"), Msg.T("KeepTheCableConnectedWhileThe"));
             confirmationSent = true;
             var result = last = await worker.ConfirmAndRunAsync(cancellation);
             ShowDailyStatus(result, true);
@@ -327,13 +323,11 @@ public partial class MainWindow : Window
             TimeoutException or OperationCanceledException or System.Text.Json.JsonException)
         {
             if (confirmationSent)
-                ShowDailyStop("Outcome unknown",
-                    "The Loader lost contact with the update after you confirmed it, so the firmware now on the board is unconfirmed. " +
-                    "Do not unplug, retry, reset or restore the board. Save a support file. " + LoaderUpdateWorkflow.SupportContact, true, last);
+                ShowDailyStop(Msg.T("OutcomeUnknown"),
+                    Msg.F("TheLoaderLostContactWithThe", LoaderUpdateWorkflow.SupportContact), true, last);
             else
-                ShowDailyStop("Daily qualification unavailable",
-                    "Nothing was written. The Loader lost contact with its setup during the check. Choose the signed release again. If it happens again, ask " +
-                    LoaderUpdateWorkflow.SupportAt + " to check the MeshTrail setup on this PC.", false, last);
+                ShowDailyStop(Msg.T("DailyQualificationUnavailable"),
+                    Msg.F("NothingWasWrittenTheLoaderLost", LoaderUpdateWorkflow.SupportAt), false, last);
         }
         finally
         {
@@ -354,7 +348,7 @@ public partial class MainWindow : Window
         ShowInstallMessage(status.Heading, string.Join("\n", new[] { status.ReleaseSummary, status.Detail }
             .Where(text => !string.IsNullOrWhiteSpace(text))));
         ShowNextStep(string.IsNullOrWhiteSpace(status.NextStep)
-            ? "If the message above does not say how to fix this, save a support file. " + LoaderUpdateWorkflow.SupportContact
+            ? Msg.F("IfTheMessageAboveDoesNot", LoaderUpdateWorkflow.SupportContact)
             : status.NextStep);
         OfferSupportFile(string.IsNullOrEmpty(status.SupportFile)
             ? now => LoaderSupportFile.ForMessage(now, LoaderSupportFile.LoaderVersion, status.Heading, status.Detail, confirmationSent)
@@ -369,14 +363,14 @@ public partial class MainWindow : Window
         ShowNextStep(string.Empty);
         string Own(DateTimeOffset now) => LoaderSupportFile.ForMessage(now, LoaderSupportFile.LoaderVersion, heading, detail, confirmationSent);
         OfferSupportFile(last is { SupportFile.Length: > 0 }
-            ? now => Own(now) + Environment.NewLine + "Last worker report:" + Environment.NewLine + last.SupportFile
+            ? now => Own(now) + Environment.NewLine + Msg.T("LastWorkerReport") + Environment.NewLine + last.SupportFile
             : Own);
     }
 
     private void ShowDailyCancelled()
     {
-        ShowInstallMessage("Cancelled — nothing was written", "The check requested a restart of the existing firmware. You stopped before installation. If the board has not restarted normally, contact " + LoaderUpdateWorkflow.SupportAt + ".");
-        ShowNextStep("To try again, choose Install signed qualification release.");
+        ShowInstallMessage(Msg.T("CancelledNothingWasWritten"), Msg.F("TheCheckRequestedARestartOf", LoaderUpdateWorkflow.SupportAt));
+        ShowNextStep(Msg.T("ToTryAgainChooseInstallSigned"));
         dailySupport = null;
         DailySupportButton.Visibility = Visibility.Collapsed;
     }

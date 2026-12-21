@@ -228,8 +228,8 @@ internal static class QualificationInstaller
         string pythonSha256, byte[] trustedKey, Func<long> milliseconds, Func<bool> confirmPinThisBoard, CancellationToken cancellation)
     {
         var files = QualificationReleaseFiles.TryRead(folder);
-        if (files is null) return new(null, "Release folder not usable",
-            "Choose the folder made by the release builder and signed by the owner (release.json, release.sig, raw.bin, padded.bin).");
+        if (files is null) return new(null, Msg.T("ReleaseFolderNotUsable"),
+            Msg.T("ChooseTheFolderMadeByThe"));
         return await PrepareFilesAsync(controller, files, consent, board, pin, openStore, helperSha256, pythonSha256,
             trustedKey, milliseconds, confirmPinThisBoard, cancellation).ConfigureAwait(true);
     }
@@ -242,26 +242,26 @@ internal static class QualificationInstaller
         LoaderDailyAssignment? assignment = null, ProductionAdmissionState? assignedClock = null, string? operatorSid = null)
     {
         if (assignment is not null && !assignment.AllowsOperator(operatorSid))
-            return new(null, "Windows account not approved", "Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " to check the account assigned to this PC.");
+            return new(null, Msg.T("WindowsAccountNotApproved"), Msg.F("NothingWasWrittenAskToCheck2", LoaderUpdateWorkflow.SupportAt));
         var files = supplied.Snapshot();
         if (files is null)
-            return new(null, "Release folder not usable", "Use all four files from the assigned signed release.");
+            return new(null, Msg.T("ReleaseFolderNotUsable"), Msg.T("UseAllFourFilesFromThe"));
         if (assignment is null ? pin?.IsPinned != true : assignedClock is null)
-            return new(null, "Assigned board setup required", "Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " to set up this PC for the assigned board.");
+            return new(null, Msg.T("AssignedBoardSetupRequired"), Msg.F("NothingWasWrittenAskToSet", LoaderUpdateWorkflow.SupportAt));
         HostOperationStore store;
         try { store = openStore(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            return new(null, "Recovery storage unavailable",
-                "The Firmware Loader cannot verify its protected recovery storage. Ask " + LoaderUpdateWorkflow.SupportAt + " to check setup.");
+            return new(null, Msg.T("RecoveryStorageUnavailable"),
+                Msg.F("TheFirmwareLoaderCannotVerifyIts", LoaderUpdateWorkflow.SupportAt));
         }
         using var lease = store.TryAcquire();
         if (lease is null)
-            return new(null, "Recovery storage unavailable",
-                "The recovery storage is in use or unavailable. Ask " + LoaderUpdateWorkflow.SupportAt + " to check the Firmware Loader setup.");
+            return new(null, Msg.T("RecoveryStorageUnavailable"),
+                Msg.F("TheRecoveryStorageIsInUse", LoaderUpdateWorkflow.SupportAt));
         if (store.HasUnresolvedOperation)
-            return new(null, "Recovery review required",
-                "An earlier attempt is unresolved. Contact " + LoaderUpdateWorkflow.SupportAt + " before another install or restore.");
+            return new(null, Msg.T("RecoveryReviewRequired"),
+                Msg.F("AnEarlierAttemptIsUnresolvedContact", LoaderUpdateWorkflow.SupportAt));
 
         return await PrepareFilesAsync(controller, files, consent, board, pin, () => store, helperSha256, null,
             trustedKey, milliseconds, null, cancellation, assignment, assignedClock).ConfigureAwait(true);
@@ -274,31 +274,31 @@ internal static class QualificationInstaller
         LoaderDailyAssignment? assignment = null, ProductionAdmissionState? assignedClock = null)
     {
         static QualificationPrepared No(string heading, string detail) => new(null, heading, detail);
-        const string Kept = "Nothing was written. Keep the release files together and contact " + LoaderUpdateWorkflow.SupportAt + ".";
+        string Kept = Msg.F("NothingWasWrittenKeepTheRelease", LoaderUpdateWorkflow.SupportAt);
         if (!ProductionReleaseManifest.TryParse(files.Manifest, out var manifest) || manifest is null)
-            return No("Release record not accepted", "release.json is not a valid release record. " + Kept);
+            return No(Msg.T("ReleaseRecordNotAccepted"), Msg.F("ReleaseJsonIsNotAValid", Kept));
         string keyDigest = HostReleaseAdmission.Digest(trustedKey);
         if (manifest.Text("publicKeyFingerprint") != keyDigest)
-            return No("Release not signed for this Loader", "The record names a different signing key. " + Kept);
+            return No(Msg.T("ReleaseNotSignedForThisLoader"), Msg.F("TheRecordNamesADifferentSigning", Kept));
         // The record binds the flash helper it was made for. A release signed for an earlier helper
         // (before I-285) is refused here in plain words; full admission below enforces it again.
         if (manifest.Text("writerProfileDigest") != HostReleaseAdmission.Digest(QualificationReleaseBuilder.WriterProfile(helperSha256)))
-            return No("Release made for an earlier Loader", "Nothing was written. This release was signed for an earlier version of the Firmware Loader's flash helper. Ask " + LoaderUpdateWorkflow.SupportAt + " for the release signed for this Loader.");
+            return No(Msg.T("ReleaseMadeForAnEarlierLoader"), Msg.F("NothingWasWrittenThisReleaseWas", LoaderUpdateWorkflow.SupportAt));
 
         // Even identification resets the board and runs a RAM stub. Gate the entire attempt,
         // including passive discovery, independently of pinning and permission to write.
         cancellation.ThrowIfCancellationRequested();
         if (consent != BoardCheckConsent.Granted)
-            return No("Board check cancelled", "The Loader did not contact the board.");
+            return No(Msg.T("BoardCheckCancelled"), Msg.T("TheLoaderDidNotContactThe"));
         IReadOnlyList<string> ports;
         HostSelection selection;
         try
         {
             ports = await board.FindBoardsAsync(cancellation).ConfigureAwait(true);
             if (ports.Count == 0)
-                return No("No board found", "Nothing was written. Connect the assigned board with a data-capable USB cable and choose the signed release again. If it is still missing, contact " + LoaderUpdateWorkflow.SupportAt + ".");
+                return No(Msg.T("NoBoardFound"), Msg.F("NothingWasWrittenConnectTheAssigned", LoaderUpdateWorkflow.SupportAt));
             if (ports.Count != 1)
-                return No("More than one board connected", "Nothing was written. Keep only your assigned board connected, then choose the signed release again.");
+                return No(Msg.T("MoreThanOneBoardConnected"), Msg.T("NothingWasWrittenKeepOnlyYour"));
             selection = await board.SelectAsync(ports[0], cancellation).ConfigureAwait(true);
         }
         catch (UnsupportedBoardException) { return BoardNotSupported(); }
@@ -308,21 +308,21 @@ internal static class QualificationInstaller
         if (assignment is not null)
         {
             if (mac is not { Length: 17 } || !assignment.ContainsBoard(QualificationBoardPin.MacDigest(mac)))
-                return No("Board not approved", "Nothing was written. Use the assigned MeshTrail board or contact " + LoaderUpdateWorkflow.SupportAt + ".");
+                return No(Msg.T("BoardNotApproved"), Msg.F("NothingWasWrittenUseTheAssigned", LoaderUpdateWorkflow.SupportAt));
             if (!assignment.AllowsRelease(QualificationBoardPin.MacDigest(mac), files.Manifest))
-                return No("Release not approved for this board", "Nothing was written. Choose the signed release assigned to this board. If you did, contact " + LoaderUpdateWorkflow.SupportAt + ".");
+                return No(Msg.T("ReleaseNotApprovedForThisBoard"), Msg.F("NothingWasWrittenChooseTheSigned", LoaderUpdateWorkflow.SupportAt));
         }
         else
         {
             if (pin is null || (!pin.IsPinned && (mac is null || confirmPinThisBoard is null || pythonSha256 is null ||
                 !confirmPinThisBoard() || !pin.TryPin(mac, pythonSha256))))
-                return No("Board A not set", "The qualification release installs only on board A. Board A was not set on this PC.");
-            if (!pin.Matches(mac)) return No("Not board A", "Nothing was written. This PC is set for board A, and the connected board is different. Use the assigned board or contact " + LoaderUpdateWorkflow.SupportAt + ".");
+                return No(Msg.T("BoardANotSet"), Msg.T("TheQualificationReleaseInstallsOnlyOn"));
+            if (!pin.Matches(mac)) return No(Msg.T("NotBoardA"), Msg.F("NothingWasWrittenThisPCIs2", LoaderUpdateWorkflow.SupportAt));
         }
 
         if (!QualificationInstall.TryParseChipIdentity(manifest.Text("requiredBootloader"), out var bootOffset, out var bootLength, out _) ||
             !QualificationInstall.TryParseChipIdentity(manifest.Text("requiredCurrentFirmware"), out var appOffset, out var appLength, out _))
-            return No("Release record not accepted", "The record's required board state is not readable. " + Kept);
+            return No(Msg.T("ReleaseRecordNotAccepted"), Msg.F("TheRecordSRequiredBoardState", Kept));
         string? bootMd5, appMd5;
         try
         {
@@ -336,24 +336,24 @@ internal static class QualificationInstaller
         var policy = QualificationInstall.PolicyFor(manifest, keyDigest);
         var admitted = ProductionReleaseAdmission.Admit(files.Manifest, files.Raw, files.Padded, files.Signature,
             trustedKey, policy, observed, clock, milliseconds(), out var refusal);
-        if (admitted is null) return No("Release not admitted", refusal switch
+        if (admitted is null) return No(Msg.T("ReleaseNotAdmitted"), refusal switch
         {
-            "production-binding" => "The board is not running the firmware this release expects, or the release files do not match the record. " + Kept,
-            "signature" => "The signature does not match the owner's key. " + Kept,
-            ProductionAdmissionState.StorageFailure => LoaderUpdateWorkflow.AdmissionStorageMessage + " Nothing was written.",
-            "persisted-clock-or-policy" => "This PC's clock is earlier than a previous check, or this release is older than one already used on this PC. Nothing was written. Check that the Windows date and time are correct. If they are, contact " + LoaderUpdateWorkflow.SupportAt + ".",
-            "signer-policy" => "The release expiry or signing policy does not permit this install. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
-            "manifest-binding" or "address-plan" => "This release does not match the supported board or firmware layout. Nothing was written. Ask " + LoaderUpdateWorkflow.SupportAt + " for the matching approved release.",
-            _ => "The release could not be verified for this board. Nothing was written. Keep the files together and contact " + LoaderUpdateWorkflow.SupportAt + ".",
+            "production-binding" => Msg.F("TheBoardIsNotRunningThe", Kept),
+            "signature" => Msg.F("TheSignatureDoesNotMatchThe", Kept),
+            ProductionAdmissionState.StorageFailure => Msg.F("NothingWasWritten", LoaderUpdateWorkflow.AdmissionStorageMessage),
+            "persisted-clock-or-policy" => Msg.F("ThisPCSClockIsEarlier", LoaderUpdateWorkflow.SupportAt),
+            "signer-policy" => Msg.F("TheReleaseExpiryOrSigningPolicy", LoaderUpdateWorkflow.SupportAt),
+            "manifest-binding" or "address-plan" => Msg.F("ThisReleaseDoesNotMatchThe", LoaderUpdateWorkflow.SupportAt),
+            _ => Msg.F("TheReleaseCouldNotBeVerified", LoaderUpdateWorkflow.SupportAt),
         });
 
         if (!controller.TryCreateOfflineBundleInspectionContext(out var context) || context is null)
-            return No("Product not selected", $"Nothing was written. Choose {LoaderProductCatalog.Trail.DisplayName} first.");
+            return No(Msg.T("ProductNotSelected"), Msg.F("NothingWasWrittenChooseFirst", LoaderProductCatalog.Trail.DisplayName));
         FirmwareBundleCandidateResult inspection;
         using (var bundle = new MemoryStream(QualificationInstall.BundleFor(manifest, files.Padded, files.Signature)))
             inspection = FirmwareBundleCandidateInspector.Inspect(bundle, context);
         var binding = QualificationInstall.BindingFor(files.Padded);
-        if (binding is null) return No("Release image not usable", "The firmware image in this release does not fit the board's firmware area. " + Kept);
+        if (binding is null) return No(Msg.T("ReleaseImageNotUsable"), Msg.F("TheFirmwareImageInThisRelease", Kept));
         var store = openStore();
         var profile = QualificationInstall.Profile();
 
@@ -368,10 +368,10 @@ internal static class QualificationInstaller
             return engine;
         }
         workflow = new LoaderUpdateWorkflow([selection], Factory, production: true,
-            qualificationBoardName: assignment is null ? "Board A" : "Assigned board");
+            qualificationBoardName: assignment is null ? Msg.T("BoardA") : Msg.T("AssignedBoard"));
         if (assignment is not null)
-            return new(workflow, "Assigned board ready", "Review the assigned MeshTrail board and signed release before confirming.");
-        return new(workflow, "Board A ready", "Choose Board A in the list below. Check the MeshTrail release generation against your assignment, tick the confirmation box, then start. Keep the board plugged in through all four steps.");
+            return new(workflow, Msg.T("AssignedBoardReady"), Msg.T("ReviewTheAssignedMeshTrailBoardAnd"));
+        return new(workflow, Msg.T("BoardAReady"), Msg.T("ChooseBoardAInTheList"));
     }
 
     // A board check failed or hit its own time limit; the caller did not cancel.
@@ -379,16 +379,16 @@ internal static class QualificationInstaller
         ex is IOException or InvalidOperationException or TimeoutException ||
         ex is OperationCanceledException && !cancellation.IsCancellationRequested;
 
-    private static QualificationPrepared BoardNotSupported() => new(null, "Board not supported",
-        "Nothing was written. The connected device is not a supported Heltec V4 board. Connect only your assigned MeshTrail board, then choose the signed release again.");
+    private static QualificationPrepared BoardNotSupported() => new(null, Msg.T("BoardNotSupported"),
+        Msg.T("NothingWasWrittenTheConnectedDevice"));
 
     private static QualificationPrepared BoardProblem(Exception error) => error switch
     {
-        HostBoardChangedException => new(null, "A different board answered",
-            "Nothing was written. The board that answered is not the one that was just checked. Connect only your assigned board, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + "."),
-        BoardReturnTimeoutException => new(null, "Board did not return after restart",
-            "Nothing was written. Windows could not confirm the same board on the original USB port after the check. Check the cable and wait for the assigned board to reappear before choosing the release again. If it stays missing, contact " + LoaderUpdateWorkflow.SupportAt + "."),
-        _ => new(null, "Board did not respond",
-            "Nothing was written. The check may have interrupted the running firmware. Check that the assigned board is plugged in with a data-capable USB cable and that no other program is using it, then choose the signed release again. If it happens again, contact " + LoaderUpdateWorkflow.SupportAt + "."),
+        HostBoardChangedException => new(null, Msg.T("ADifferentBoardAnswered"),
+            Msg.F("NothingWasWrittenTheBoardThat", LoaderUpdateWorkflow.SupportAt)),
+        BoardReturnTimeoutException => new(null, Msg.T("BoardDidNotReturnAfterRestart"),
+            Msg.F("NothingWasWrittenWindowsCouldNot", LoaderUpdateWorkflow.SupportAt)),
+        _ => new(null, Msg.T("BoardDidNotRespond"),
+            Msg.F("NothingWasWrittenTheCheckMay", LoaderUpdateWorkflow.SupportAt)),
     };
 }
