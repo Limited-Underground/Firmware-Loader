@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:LimitedUnderground.FirmwareLoader"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
-        Title="Limited Underground Firmware Loader — Preview"
+        Title="{x:Static local:UiText.WindowTitle}"
         Width="880"
         Height="620"
         MinWidth="720"
@@ -21,8 +21,8 @@
 
         <Border Grid.Row="0" Background="#000080" BorderBrush="#000000" BorderThickness="1" Padding="18,14">
             <StackPanel>
-                <TextBlock Text="LIMITED UNDERGROUND" Foreground="#FFFFFF" FontWeight="Bold" FontSize="15" />
-                <TextBlock Text="Firmware Loader — Preview" Foreground="#FFFFFF" FontWeight="Bold" FontSize="25" Margin="0,4,0,0"
+                <TextBlock Text="{x:Static local:UiText.BrandLine}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="15" />
+                <TextBlock Text="{x:Static local:UiText.AppTitle}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="25" Margin="0,4,0,0"
                            automation:AutomationProperties.HeadingLevel="Level1" />
             </StackPanel>
         </Border>
@@ -31,9 +31,9 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <Grid>
                 <StackPanel x:Name="ProductChoicePanel">
-                    <TextBlock Text="Which Limited Underground system are you working with?" FontWeight="Bold" FontSize="21" TextWrapping="Wrap"
+                    <TextBlock Text="{x:Static local:UiText.SystemQuestion}" FontWeight="Bold" FontSize="21" TextWrapping="Wrap"
                                automation:AutomationProperties.HeadingLevel="Level2" />
-                    <TextBlock Text="Choose MeshTrail to install a signed MeshTrail release on your assigned board. You can also inspect a firmware archive without installing it."
+                    <TextBlock Text="{x:Static local:UiText.SystemIntro}"
                                TextWrapping="Wrap" Margin="0,8,0,22" MaxWidth="720" HorizontalAlignment="Left" />
 
                     <UniformGrid Columns="2">
@@ -42,15 +42,15 @@
                             <StackPanel>
                                 <TextBlock Text="{Binding DisplayName, Source={x:Static local:LoaderProductCatalog.Trail}}" FontWeight="Bold" FontSize="18" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding Description, Source={x:Static local:LoaderProductCatalog.Trail}}" Margin="0,10,0,0" TextWrapping="Wrap" />
-                                <TextBlock Text="Offline inspection rules available" Margin="0,16,0,0" FontWeight="Bold" Foreground="#006400" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static local:UiText.TrailInspectionAvailable}" Margin="0,16,0,0" FontWeight="Bold" Foreground="#006400" TextWrapping="Wrap" />
                             </StackPanel>
                         </Button>
                         <Button Tag="opengauge" Click="ProductChoiceButton_Click" Margin="8,0,0,0" Padding="18" MinHeight="150"
-                                automation:AutomationProperties.Name="Work with Limited Underground Display">
+                                automation:AutomationProperties.Name="{x:Static local:UiText.DisplayChoiceName}">
                             <StackPanel>
-                                <TextBlock Text="Limited Underground Display" FontWeight="Bold" FontSize="18" TextWrapping="Wrap" />
-                                <TextBlock Text="Vehicle display, gauge, and gateway firmware." Margin="0,10,0,0" TextWrapping="Wrap" />
-                                <TextBlock Text="Not available yet" Margin="0,16,0,0" FontWeight="Bold" Foreground="#800000" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static local:UiText.DisplayName}" FontWeight="Bold" FontSize="18" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static local:UiText.DisplayDescription}" Margin="0,10,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Static local:UiText.DisplayNotAvailable}" Margin="0,16,0,0" FontWeight="Bold" Foreground="#800000" TextWrapping="Wrap" />
                             </StackPanel>
                         </Button>
                     </UniformGrid>
@@ -63,12 +63,12 @@
                     <Border Background="#FFFFE1" BorderBrush="#808000" BorderThickness="1" Padding="14" Margin="0,20,0,18">
                         <TextBlock x:Name="SelectedProductStatus" TextWrapping="Wrap" />
                     </Border>
-                    <Button x:Name="ContinueButton" Content="Choose bundle to inspect" IsEnabled="False" Click="ChooseBundleButton_Click"
+                    <Button x:Name="ContinueButton" Content="{x:Static local:UiText.ChooseBundle}" IsEnabled="False" Click="ChooseBundleButton_Click"
                             Width="200" Height="36" HorizontalAlignment="Left"
-                            automation:AutomationProperties.HelpText="Selects one local candidate archive for read-only offline inspection." />
-                    <Button x:Name="InstallReleaseButton" Content="Install signed qualification release" IsEnabled="False" Click="InstallReleaseButton_Click"
+                            automation:AutomationProperties.HelpText="{x:Static local:UiText.ChooseBundleHelp}" />
+                    <Button x:Name="InstallReleaseButton" Content="{x:Static local:UiText.InstallRelease}" IsEnabled="False" Click="InstallReleaseButton_Click"
                             Width="260" Height="36" HorizontalAlignment="Left" Margin="0,8,0,0"
-                            automation:AutomationProperties.HelpText="Board A only. Choose a signed release folder, approve restarting the board to check it, then confirm the update separately." />
+                            automation:AutomationProperties.HelpText="{x:Static local:UiText.InstallReleaseHelp}" />
                     <Border x:Name="InspectionResultPanel" Visibility="Collapsed" Background="#FFFFFF" BorderBrush="#808080"
                             BorderThickness="1" Padding="14" Margin="0,16,0,0">
                         <StackPanel>
@@ -76,9 +76,9 @@
                                        automation:AutomationProperties.HeadingLevel="Level3" />
                             <TextBlock x:Name="InspectionSummary" TextWrapping="Wrap" Margin="0,4,0,10" />
                             <TextBlock x:Name="InstallNextStep" TextWrapping="Wrap" FontWeight="Bold" Margin="0,0,0,10" Visibility="Collapsed" />
-                            <Button x:Name="DailySupportButton" Content="Save a support file" Click="DailySupportButton_Click" Visibility="Collapsed"
+                            <Button x:Name="DailySupportButton" Content="{x:Static local:UiText.SaveSupportFile}" Click="DailySupportButton_Click" Visibility="Collapsed"
                                     Padding="12,8" HorizontalAlignment="Left" Margin="0,0,0,10"
-                                    automation:AutomationProperties.HelpText="Saves a text file with the messages shown here, to email to support. It contains no ports, serial numbers or MAC addresses." />
+                                    automation:AutomationProperties.HelpText="{x:Static local:UiText.SaveSupportFileHelp}" />
                             <TextBlock x:Name="InspectionProduct" TextWrapping="Wrap" />
                             <TextBlock x:Name="InspectionTarget" TextWrapping="Wrap" />
                             <TextBlock x:Name="InspectionGeneration" TextWrapping="Wrap" />
@@ -91,14 +91,14 @@
                         </StackPanel>
                     </Border>
                     <local:LoaderUpdatePanel x:Name="UpdatePanel" Visibility="Collapsed" />
-                    <Button x:Name="BackButton" Content="Back to system choice" Click="BackButton_Click" Width="170" Height="34" HorizontalAlignment="Left" Margin="0,14,0,0" />
+                    <Button x:Name="BackButton" Content="{x:Static local:UiText.BackToSystemChoice}" Click="BackButton_Click" Width="170" Height="34" HorizontalAlignment="Left" Margin="0,14,0,0" />
                 </StackPanel>
             </Grid>
             </ScrollViewer>
         </Border>
 
         <Border Grid.Row="2" Background="#FFFFE1" BorderBrush="#808000" BorderThickness="1" Padding="12">
-            <TextBlock x:Name="SafetyFooter" Text="Checking the board restarts it. Installing firmware requires a separate confirmation."
+            <TextBlock x:Name="SafetyFooter" Text="{x:Static local:UiText.SafetyFooter}"
                        FontWeight="Bold" TextWrapping="Wrap" />
         </Border>
     </Grid>
