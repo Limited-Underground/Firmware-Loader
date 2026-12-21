@@ -52,7 +52,9 @@ $setup = Join-Path $package 'installer\FirmwareLoaderSetup.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Firmware Loader setup stopped.' }
 ~~~
 
-Setup verifies the package manifest digest and staged payload before copying the app to `Program Files\LimitedUnderground.FirmwareLoader`. It delegates the private assignment, task and recovery-store rules to the existing provisioning scripts. The installer performs PC setup without starting a firmware operation.
+Setup verifies the package manifest digest and staged payload before copying the app to `Program Files\LimitedUnderground.FirmwareLoader`.
+
+**Where to keep the package (I-399).** The tester chooses the `firmware/install` and `firmware/restore` folders in the Loader window, under the assigned Windows account, so that account must be able to read them. Keep the package in a folder the assigned account can read (for example a folder in that account's Documents, or a folder that grants it read access), and keep it unchanged: the Loader and the worker check every release file against its signature, so a readable folder does not weaken the release check. Protect only the private assignment file. Do not put the package in an Administrators- or SYSTEM-only folder: the folder dialog then reports that Windows cannot find the folder. Setup copies only the app into `Program Files`; the release folders stay in the package. It delegates the private assignment, task and recovery-store rules to the existing provisioning scripts. The installer performs PC setup without starting a firmware operation.
 
 Repeat the same command with the same package and assignment to preserve state. For an authorized board-list replacement with the same operator, add `--replace-assignment`. For task removal, invoke the reviewed installer with `--uninstall` from PowerShell as an administrator. Protected records remain for the next setup or an owner-approved retirement.
 

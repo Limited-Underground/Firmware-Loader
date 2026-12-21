@@ -13,6 +13,7 @@ internal static class LoaderUpdateUiTests
     internal static IReadOnlyList<(string Name, Action Run)> All { get; } = new (string, Action)[]
     {
         ("UI production panel has no choices or operational authority", () => Sta(Production)),
+        ("I-400 support file dialog opens in Documents with its own remembered folder", () => Sta(SupportFileDialogFolder)),
         ("UI explicit selection plus separate confirmation required", () => Sta(Selection)),
         ("UI qualification choice names board A and waits for explicit selection", () => Sta(QualificationSelection)),
         ("UI stale selection consumes old confirmation and cannot start", () => Sta(Reselect)),
@@ -274,6 +275,15 @@ internal static class LoaderUpdateUiTests
         Require(!m.Detail.Contains(secret, StringComparison.Ordinal) && !m.Selection.Contains("COM99", StringComparison.Ordinal), "sanitized factory failure");
         Require(m.Heading == "Preflight blocked" && !m.CanStart, "no operation after factory failure");
         Require(!m.Summary.Contains("COM99", StringComparison.Ordinal) && !m.NextStep.Contains("COM99", StringComparison.Ordinal), "plain lines carry no identifiers"); Render(p, "11-preflight-blocked");
+    }
+    private static void SupportFileDialogFolder()
+    {
+        var dialog = LoaderUpdatePanel.SupportFileDialog(new DateTimeOffset(2026, 12, 21, 3, 4, 5, TimeSpan.Zero));
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        Require(dialog.InitialDirectory == (documents.Length > 0 ? documents : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)) &&
+            dialog.InitialDirectory.Length > 0, "opens in Documents (Desktop if none), not the last release folder");
+        Require(dialog.ClientGuid == LoaderUpdatePanel.SupportFileDialogId && dialog.ClientGuid != Guid.Empty, "own remembered folder");
+        Require(dialog.FileName == "loader-support-20261221-030405.txt" && dialog.OverwritePrompt && dialog.Filter == "Text files (*.txt)|*.txt", "name and type unchanged");
     }
     private static void SupportFile()
     {

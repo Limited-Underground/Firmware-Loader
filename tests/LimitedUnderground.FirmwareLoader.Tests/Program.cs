@@ -26,6 +26,7 @@ var tests = new (string Name, Action Run)[]
     ("return invalidates selected revision", ReturnInvalidatesRevision),
     ("all operational capabilities remain false", AllOperationalCapabilitiesRemainFalse),
     ("UI exposes chooser and disabled operation", UiExposesChooserAndDisabledOperation),
+    ("I-122 window text comes from UiText.resx, none is written in the XAML", WindowTextComesFromResources),
     ("source contains no hardware mutation adapter", SourceContainsNoHardwareMutationAdapter),
     ("Trail candidate is inspected without admission", TrailCandidateIsInspectedWithoutAdmission),
     ("cross-product candidate is blocked", CrossProductCandidateIsBlocked),
@@ -196,12 +197,13 @@ void UiExposesChooserAndDisabledOperation()
         "LimitedUnderground.FirmwareLoader",
         "MainWindow.xaml"));
     Require(xaml.Contains("LoaderProductCatalog.Trail", StringComparison.Ordinal), "MeshTrail choice uses catalog");
-    Require(xaml.Contains("Limited Underground Display", StringComparison.Ordinal), "Display choice copy");
+    var uiText = File.ReadAllText(Path.Combine(repositoryRoot, "src", "LimitedUnderground.FirmwareLoader", "UiText.resx"));
+    Require(xaml.Contains("UiText.DisplayName", StringComparison.Ordinal) && uiText.Contains(">Limited Underground Display<", StringComparison.Ordinal), "Display choice copy");
     Require(xaml.Contains("x:Name=\"ContinueButton\"", StringComparison.Ordinal), "continue button");
     Require(xaml.Contains("IsEnabled=\"False\"", StringComparison.Ordinal), "disabled continue");
-    Require(xaml.Contains("Checking the board restarts it. Installing firmware requires a separate confirmation.", StringComparison.Ordinal),
+    Require(xaml.Contains("UiText.SafetyFooter", StringComparison.Ordinal) && uiText.Contains("Checking the board restarts it. Installing firmware requires a separate confirmation.", StringComparison.Ordinal),
         "safety footer separates disruptive inspection from write consent");
-    Require(!xaml.Contains("Firmware installation and recovery are not available", StringComparison.Ordinal), "footer no longer contradicts the install button");
+    Require(!uiText.Contains("Firmware installation and recovery are not available", StringComparison.Ordinal), "footer no longer contradicts the install button");
     Require(xaml.Contains("x:Name=\"DailySupportButton\"", StringComparison.Ordinal) && xaml.Contains("x:Name=\"InstallNextStep\"", StringComparison.Ordinal),
         "tester flow shows a next step and a support file button");
 
@@ -228,6 +230,27 @@ void UiExposesChooserAndDisabledOperation()
         "tester flow says nothing was written when the tester cancels");
     Require(!codeBehind.Contains("legacy board A", StringComparison.Ordinal) && !xaml.Contains("Provider not implemented", StringComparison.Ordinal),
         "no engineering wording on the tester screens");
+}
+
+void WindowTextComesFromResources()
+{
+    var folder = Path.Combine(repositoryRoot, "src", "LimitedUnderground.FirmwareLoader");
+    var resx = System.Xml.Linq.XDocument.Load(Path.Combine(folder, "UiText.resx"));
+    var keys = resx.Root!.Elements("data").Select(d => (string)d.Attribute("name")!).ToArray();
+    var properties = typeof(UiText).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static).Select(p => p.Name).ToArray();
+    Require(keys.Length > 0 && keys.Distinct().Count() == keys.Length && keys.OrderBy(k => k).SequenceEqual(properties.OrderBy(k => k)), "UiText.cs and UiText.resx name the same keys");
+    foreach (var key in keys)
+        Require(!string.IsNullOrWhiteSpace((string?)typeof(UiText).GetProperty(key)!.GetValue(null)), "text loads for " + key);
+    Require(UiText.SafetyFooter == "Checking the board restarts it. Installing firmware requires a separate confirmation.", "embedded resource reads back");
+    // No user-facing attribute in the XAML holds literal words; bindings and x:Static references are fine.
+    var literal = new System.Text.RegularExpressions.Regex(@"\b(Title|Text|Content|Header|ToolTip|AutomationProperties\.Name|AutomationProperties\.HelpText)=""(?!\{)[^""]*[A-Za-z]");
+    foreach (var file in Directory.EnumerateFiles(folder, "*.xaml"))
+    {
+        var match = literal.Match(File.ReadAllText(file));
+        Require(!match.Success, "literal window text in " + Path.GetFileName(file) + ": " + match.Value);
+        foreach (System.Text.RegularExpressions.Match used in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"UiText\.(\w+)\}"))
+            Require(keys.Contains(used.Groups[1].Value), "XAML names an existing key: " + used.Groups[1].Value);
+    }
 }
 
 void SourceContainsNoHardwareMutationAdapter()
