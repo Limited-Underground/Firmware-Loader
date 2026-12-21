@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- I-122: the Loader window's fixed text, in one place for later translation (D-096). Generated class: UiText. -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="WindowTitle" xml:space="preserve"><value>Limited Underground Firmware Loader — Preview</value></data>
+  <data name="BrandLine" xml:space="preserve"><value>LIMITED UNDERGROUND</value></data>
+  <data name="AppTitle" xml:space="preserve"><value>Firmware Loader — Preview</value></data>
+  <data name="SystemQuestion" xml:space="preserve"><value>Which Limited Underground system are you working with?</value></data>
+  <data name="SystemIntro" xml:space="preserve"><value>Choose MeshTrail to install a signed MeshTrail release on your assigned board. You can also inspect a firmware archive without installing it.</value></data>
+  <data name="TrailInspectionAvailable" xml:space="preserve"><value>Offline inspection rules available</value></data>
+  <data name="DisplayChoiceName" xml:space="preserve"><value>Work with Limited Underground Display</value></data>
+  <data name="DisplayName" xml:space="preserve"><value>Limited Underground Display</value></data>
+  <data name="DisplayDescription" xml:space="preserve"><value>Vehicle display, gauge, and gateway firmware.</value></data>
+  <data name="DisplayNotAvailable" xml:space="preserve"><value>Not available yet</value></data>
+  <data name="ChooseBundle" xml:space="preserve"><value>Choose bundle to inspect</value></data>
+  <data name="ChooseBundleHelp" xml:space="preserve"><value>Selects one local candidate archive for read-only offline inspection.</value></data>
+  <data name="InstallRelease" xml:space="preserve"><value>Install signed qualification release</value></data>
+  <data name="InstallReleaseHelp" xml:space="preserve"><value>Board A only. Choose a signed release folder, approve restarting the board to check it, then confirm the update separately.</value></data>
+  <data name="SaveSupportFile" xml:space="preserve"><value>Save a support file</value></data>
+  <data name="SaveSupportFileHelp" xml:space="preserve"><value>Saves a text file with the messages shown here, to email to support. It contains no ports, serial numbers or MAC addresses.</value></data>
+  <data name="BackToSystemChoice" xml:space="preserve"><value>Back to system choice</value></data>
+  <data name="SafetyFooter" xml:space="preserve"><value>Checking the board restarts it. Installing firmware requires a separate confirmation.</value></data>
+  <data name="InstallFirmware" xml:space="preserve"><value>Install firmware</value></data>
+  <data name="ChooseBoard" xml:space="preserve"><value>Choose the board</value></data>
+  <data name="InstallSteps" xml:space="preserve"><value>Install steps</value></data>
+  <data name="StepsProgress" xml:space="preserve"><value>Steps completed; completion requires verification</value></data>
+  <data name="CancelAttempt" xml:space="preserve"><value>Cancel attempt</value></data>
+  <data name="ReviewRecovery" xml:space="preserve"><value>Review recovery</value></data>
+  <data name="Details" xml:space="preserve"><value>Details</value></data>
+</root>
