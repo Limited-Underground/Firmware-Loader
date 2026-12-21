@@ -43,6 +43,11 @@ internal static class HostUpdateEngineTests
         ("I-398 a pre-write failure never clears an earlier unresolved record", PrepareKeepsEarlierUncertainty),
         ("I-398 a pre-write failure in recovery leaves the durable record byte for byte", PrepareKeepsDurableRecordBytes),
         ("I-398 a failure after the first write command still blocks as outcome unknown", FailureAfterFirstWriteBlocks),
+        ("I-408 a start-up check that runs out of time after verified bytes is repeated and can verify", SlowStartupRetried),
+        ("I-408 the helper's own time limit (a cancelled check the engine did not cancel) is repeated too", HelperLimitRetried),
+        ("I-408 start-up checks stop after three attempts and stay outcome unknown", StartupAttemptsBounded),
+        ("I-408 a timed-out check that does not end is never overlapped by a new one", UnstoppableStartupNotRepeated),
+        ("I-408 cancellation, an unhealthy start or another board are never repeated", StartupRetryOnlyForTimeouts),
     };
     private static void UnpluggedBeforeFirstWrite()
     {
@@ -119,6 +124,72 @@ internal static class HostUpdateEngineTests
         Require(f.Adapter.Prepares == 1 && f.Adapter.Writes == 1 && f.Engine.Refusal == "adapter-or-authority-failure", "unknown after a write command");
         Require(!f.Engine.UncertaintyMarkerReleased, "marker kept");
     }
+    // I-408: a start-up check that hangs until its own attempt is cancelled (as the helper does when stopped).
+    private static Task<HostBootResult> Hang(FakeAdapter adapter)
+    {
+        var hung = new TaskCompletionSource<HostBootResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        adapter.BootToken.Register(() => hung.TrySetCanceled());
+        return hung.Task;
+    }
+    private static HostUpdateEngine ShortBoot(Fixture f)
+    {
+        var e = f.NewEngine(profile: f.Profile with { BootMilliseconds = 50 }); Require(e.Select(f.Selection), "selected"); return e;
+    }
+    private static void SlowStartupRetried()
+    {
+        using var f = new Fixture(select: false); var e = ShortBoot(f);
+        f.Adapter.Boot = () => f.Adapter.Boots == 1 ? Hang(f.Adapter) : Task.FromResult(new HostBootResult(f.Manifest.ImageDigest, true, true));
+        Run(e);
+        Require(e.State == HostUpdateState.Verified && e.StartupChecks == 2 && f.Adapter.Boots == 2 && f.Adapter.Writes == 1 &&
+            !f.Journal.HasUnresolvedOperation && !f.Lease.Held, "second start-up check verifies the update and clears the record");
+    }
+    private static void HelperLimitRetried()
+    {
+        using var f = new Fixture();
+        f.Adapter.Boot = () => f.Adapter.Boots == 1 ? Task.FromCanceled<HostBootResult>(new CancellationToken(true)) : Task.FromResult(new HostBootResult(f.Manifest.ImageDigest, true, true));
+        Run(f.Engine);
+        Require(f.Engine.State == HostUpdateState.Verified && f.Adapter.Boots == 2, "helper limit is a timeout, not the tester's cancel");
+    }
+    private static void StartupAttemptsBounded()
+    {
+        using var f = new Fixture(select: false); var e = ShortBoot(f);
+        f.Adapter.Boot = () => Hang(f.Adapter);
+        Run(e); Require(e.State == HostUpdateState.OutcomeUnknown && f.Journal.HasUnresolvedOperation, "uncertainty retained");
+        Require(e.Refusal == "deadline" && e.BytesVerified && f.Adapter.Boots == HostUpdateEngine.StartupCheckAttempts &&
+            e.StartupChecks == HostUpdateEngine.StartupCheckAttempts && f.Adapter.Writes == 1, "three checks at most, never another write");
+        Require(SpinWait.SpinUntil(() => !f.Lease.Held, 1000), "all checks ended, lease released");
+    }
+    private static void UnstoppableStartupNotRepeated()
+    {
+        using var f = new Fixture(select: false); var e = ShortBoot(f);
+        var stuck = new TaskCompletionSource<HostBootResult>(); f.Adapter.Boot = () => stuck.Task;
+        Run(e);
+        Require(e.State == HostUpdateState.OutcomeUnknown && e.Refusal == "deadline" && f.Adapter.Boots == 1 && f.Lease.Held,
+            "no second check while the first has not ended; ownership kept");
+        stuck.SetResult(new(f.Manifest.ImageDigest, true, true));
+        e.WhenQuiescent.WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+        Require(!f.Lease.Held && e.State == HostUpdateState.OutcomeUnknown, "late success cannot verify");
+    }
+    private static void StartupRetryOnlyForTimeouts()
+    {
+        using (var f = new Fixture())
+        {
+            f.Adapter.Boot = () => { f.Engine.Cancel(); return Hang(f.Adapter); };
+            Run(f.Engine); Unknown(f); Require(f.Engine.Refusal == "cancelled" && f.Adapter.Boots == 1, "the tester's cancel is not retried");
+        }
+        using (var f = new Fixture())
+        {
+            f.Adapter.Boot = () => Task.FromResult(new HostBootResult(f.Manifest.ImageDigest, false, true));
+            Run(f.Engine); Unknown(f); Require(f.Engine.Refusal == "boot-identity-health" && f.Adapter.Boots == 1, "an unhealthy start is not retried");
+        }
+        using (var f = new Fixture(select: false))
+        {
+            var e = ShortBoot(f);
+            f.Adapter.Boot = () => f.Adapter.Boots == 1 ? Task.FromException<HostBootResult>(new HostBoardChangedException()) : Task.FromResult(new HostBootResult(f.Manifest.ImageDigest, true, true));
+            Run(e); Require(e.State == HostUpdateState.OutcomeUnknown && e.Refusal == "board-changed" && f.Adapter.Boots == 1, "another board is not retried");
+        }
+    }
+
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     private static void Run(HostUpdateEngine engine, HostConfirmation? confirmation = null) => engine.RunAsync(confirmation ?? engine.Confirm()).GetAwaiter().GetResult();
     private static void State(Fixture f, HostUpdateState state) => Require(f.Engine.State == state, $"expected {state}, got {f.Engine.State}: {f.Engine.Refusal}");
@@ -393,7 +464,8 @@ internal static class HostUpdateEngineTests
         public Task PrepareWriteAsync(HostSelection expected, uint offset, int length, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Prepares++; return Prepare(); }
         public Task WriteAsync(HostSelection expected, uint offset, byte[] image, int maximumChunk, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Writes++; return Write(); }
         public Task<HostRegionCheck> ReadbackAsync(HostSelection expected, uint offset, int length, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Reads++; return Read(); }
-        public Task<HostBootResult> BootAsync(HostSelection expected, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Boots++; return Boot(); }
+        internal CancellationToken BootToken;
+        public Task<HostBootResult> BootAsync(HostSelection expected, CancellationToken cancellation) { AdmissionHook?.Invoke(); CheckExpected(expected); Boots++; BootToken = cancellation; return Boot(); }
     }
     internal sealed class FakeLease : IHostOperationLease
     {

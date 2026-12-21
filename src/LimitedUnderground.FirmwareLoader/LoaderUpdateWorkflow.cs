@@ -357,6 +357,7 @@ internal sealed class LoaderUpdateWorkflow : INotifyPropertyChanged
             lines.Add($"Binding check: {engine.BindingFault}");
             lines.Add($"Write started: {(engine.AttemptStarted ? "yes" : "no")}");
             lines.Add($"Bytes verified: {(engine.BytesVerified ? "yes" : "no")}");
+            lines.Add($"Start-up checks: {engine.StartupChecks}");
             lines.Add($"Safety journal kept its record: {(engine.UncertaintyMarkerRetained ? "yes" : "no")}");
             lines.Add($"Release generation: {engine.ReleaseManifest.Generation}");
             lines.Add($"Release compatibility: {engine.ReleaseManifest.Compatibility}");
