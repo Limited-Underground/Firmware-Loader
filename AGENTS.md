@@ -1,5 +1,7 @@
 # Firmware-Loader Agent Guide
 
+On the maintainer's PC this repository sits in the Limited Underground workspace. Its rules in `C:\Projects\LimitedUnderground\AGENTS.md` come first, including the device register; where this file disagrees, the workspace file wins and this file should be corrected.
+
 ## Applicability and canonical authority
 
 [CONTRIBUTING.md](CONTRIBUTING.md) owns the portable working rules, recovery priority, preservation, publication and handoff instructions. This guide adds Firmware-Loader-specific technical constraints. The mandatory six-section ceremony is retired. The machine-local workspace guide supplies approved checkout routing; those paths are not prerequisites for another clone. Local skills are optional routing helpers, not product/task authority; stale development/naming/path instructions cannot override current CONTRIBUTING, the freeze, accepted contracts or owner restrictions. No user-local skill or model memory is needed to follow the repository reading path. Another developer must establish the intended checkout's identity without recreating those paths. Report substantive conflicts without weakening the product controls.
