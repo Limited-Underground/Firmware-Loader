@@ -14,6 +14,16 @@ PowerShell 7.5 or later is required for the packaging and setup scripts. The pac
 
 The current board A qualification install still uses the administrator-only journal, board pin and admission clock. One-time setup prepares the journal and lease. The host-tested qualification handler uses an existing board assignment and protected operation storage. It validates release bytes inside the trusted operation boundary. Standard-user installs still need the installed worker, local caller authentication and reviewed board assignment from setup.
 
+## Build everything in one step
+
+[Build-LoaderInstaller.ps1](../tools/Build-LoaderInstaller.ps1) does steps 1 and 2 and also publishes the unsigned installer. It downloads the pinned files from python.org and PyPI (or takes them from `-InputDirectory`), checks each one, rebuilds the esptool wheel from its pinned source with the pinned embeddable Python and setuptools, and records every output file in `build-files.json`.
+
+```powershell
+.\tools\Build-LoaderInstaller.ps1 -OutputDirectory $newFolder
+```
+
+The [Loader installer build](../.github/workflows/loader-installer-build.yml) workflow runs the same script on a GitHub-hosted runner. Pull requests keep only the file hashes; a run started by hand also keeps the unsigned files for 14 days. Neither signs anything, installs anything or makes a release.
+
 ## Host checks
 
 Run [Test-LoaderRuntimePackaging.ps1](../tools/Test-LoaderRuntimePackaging.ps1) with `-OutputDirectory` set to an unused scratch path. It makes archive fixtures locally and checks staging and refusal cases without running any runtime binary. [Test-Loader.ps1](../tools/Test-Loader.ps1) includes the runtime validation and setup sequencing groups. Package import and standard-user install checks require the approved real inputs and a Windows test installation.
