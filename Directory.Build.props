@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- One product name and version on every binary built here (docs/CODE-SIGNING-POLICY.md). -->
+    <Product>Limited Underground Firmware Loader</Product>
+    <Company>Limited Underground</Company>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>

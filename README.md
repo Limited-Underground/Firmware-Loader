@@ -30,6 +30,10 @@ From the intended Windows checkout with PowerShell 7.5+ and the declared stable 
 
 [Testing](docs/TESTING.md) gives the practical full/focused commands, selector rules and retained diagnostics; its [documentation-only checks](docs/TESTING.md#documentation-checks) run without the SDK or an application build. [Recovery](docs/RECOVERY.md) pins source/toolchain/reference evidence and fresh reconstruction steps. Existing exact-source hosted Windows validation passed; documentation-only changes reuse it and do not claim a new local build, numerical test count, clean-machine or physical result.
 
+## Code signing policy
+
+The Loader has no publicly trusted signature and no public release yet. The draft [code signing policy](docs/CODE-SIGNING-POLICY.md) covers what will be signed, who approves it, privacy, the changes setup makes to a PC, and how to uninstall.
+
 ## License and names
 
 Source is under [Apache License 2.0](LICENSE). [BRANDING](BRANDING.md) retains name/trademark restrictions and the working-name clearance limit. [Third-party records](docs/THIRD_PARTY.md) distinguish platform/tool dependencies, provenance and unaccepted distribution work. No installer, signed production release or legal clearance is established by this Preview documentation.

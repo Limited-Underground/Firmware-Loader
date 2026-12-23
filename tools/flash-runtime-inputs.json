@@ -171,5 +171,13 @@
     "url": "https://files.pythonhosted.org/packages/76/ac/d2016cf6b3709d0e0166f45f84bc6e2d717757b5f59020ccb34de08d1b9b/esptool-5.3.1.tar.gz",
     "size": 488230,
     "sha256": "125781F36E6A2D08C484524A45F340694675368B5EEEAD9D0CB21B2034A91D98"
+  },
+  "esptoolBuildBackend": {
+    "filename": "setuptools-84.0.0-py3-none-any.whl",
+    "version": "84.0.0",
+    "url": "https://files.pythonhosted.org/packages/95/9c/c510029fc6ef33a6275cd2c5d3cecd6613dfd6aa401d57c54f1c18852ccf/setuptools-84.0.0-py3-none-any.whl",
+    "size": 818216,
+    "sha256": "51A52592B3B99E102B609654876BD65F19F999935166D1352678931132B0C670",
+    "sourceDateEpoch": 1782432000
   }
 }

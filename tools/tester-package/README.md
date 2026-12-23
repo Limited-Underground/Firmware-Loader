@@ -14,6 +14,10 @@ Qualification is limited to the boards and signed releases approved for this PC.
    ```
 4. Sign in to the Windows account your coordinator assigned, then open **Limited Underground Firmware Loader** normally. If you see **Daily qualification unavailable**, email admin@limitedunderground.com with the message and its reference, so this PC's setup and assigned account can be checked.
 
+### What setup changes on the PC
+
+Setup copies the app to `Program Files\LimitedUnderground.FirmwareLoader`, registers the scheduled task `LimitedUnderground.FirmwareLoader.DailyWorker` (it runs as SYSTEM, only when your assigned account starts a firmware operation), and creates a protected records folder, `ProgramData\LimitedUnderground.FirmwareLoader`. To undo this, see **Remove the Loader** at the end.
+
 ## Choose the board and firmware
 
 1. Connect only your assigned MeshTrail board with a data-capable USB cable. Close other applications that might use the board. Keep the matching install and restore folders supplied by the coordinator.
@@ -60,3 +64,10 @@ Choose **Save a support file**. It appears whenever an attempt ends, including a
 A restore uses its own approved, signed **firmware/restore** folder and the board state that release expects. Wait for the coordinator's instruction for that restore session. Use **Install signed qualification release** again with the restore folder and review its generation before confirming. A restore can have a higher release generation while putting back earlier firmware.
 
 Wait for **Update verified** and the installed generation assigned for the restore. An uncertain attempt first needs the coordinator's recovery assessment.
+
+## Remove the Loader
+
+1. Close the Loader and let any firmware operation finish. If an attempt ended uncertain, stop and email admin@limitedunderground.com first.
+2. The administrator opens PowerShell 7 as administrator and runs `& '<package>\installer\FirmwareLoaderSetup.exe' --uninstall`. This removes the scheduled task and keeps the app files and records.
+3. The administrator deletes the `LimitedUnderground.FirmwareLoader` folder in Program Files, and any folder beside it whose name starts with `LimitedUnderground.FirmwareLoader.previous-`.
+4. Leave `ProgramData\LimitedUnderground.FirmwareLoader` in place unless your coordinator says it can go. It holds the recovery records.

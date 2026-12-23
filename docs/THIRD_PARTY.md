@@ -19,6 +19,35 @@ No patent, trademark registration, contributor assignment, third-party relicensi
 | esptool flash helper (L7) | [tools/flash-helper](../tools/flash-helper/lu_flash_helper.py) is a separate GPL-2.0-or-later program that uses Espressif esptool 5.3.1 (GPL-2.0-or-later) and pyserial (BSD-3-Clause). The Loader only starts it as a process; nothing GPL is linked into the Loader. | [esptool licence](https://github.com/espressif/esptool/blob/master/LICENSE). Ship esptool, pyserial and Python with their own licences and the helper's source. Exact files and hashes are chosen with the owner before the first device session ([flash writer](FLASH-WRITER.md)). |
 | Target-contract provenance | Source-embedded key/hash and historical public contract commit in OpenTrailInspectionProvider.cs. No firmware/original-device payload is copied into Loader. | [Interfaces](INTERFACES.md), [release authority](testing/LUF-0008a-RELEASE-AUTHORITY-2026-09-23.md). Hash/provenance is not target support, signer trust or permission to redistribute an artifact. |
 
+## Packaged flash runtime
+
+The files pinned in [flash-runtime-inputs.json](../tools/flash-runtime-inputs.json). Licences are the ones each package declares in its own metadata; every package keeps its licence file where upstream ships one.
+
+| Component | Version | Declared licence |
+| --- | --- | --- |
+| CPython (embeddable) | 3.14.10 | Python Software Foundation License 2.0, with bundled components listed in its `LICENSE.txt` |
+| esptool | 5.3.1 | GPL-2.0-or-later. Its flasher stubs are GPL-2.0-or-later (`stub_flasher/1`) and Apache-2.0 or MIT (`stub_flasher/2`) |
+| bitarray | 3.12.4 | PSF-2.0 |
+| bitstring | 4.3.1 | MIT |
+| cffi | 2.1.1 | MIT-0 |
+| click | 8.5.1 | BSD-3-Clause |
+| colorama | 0.4.6 | BSD |
+| cryptography | 50.0.2 | Apache-2.0 or BSD-3-Clause |
+| intelhex | 2.3.0 | BSD |
+| markdown-it-py | 4.3.0 | MIT |
+| mdurl | 0.1.2 | MIT |
+| pycparser | 3.12 | BSD-3-Clause |
+| Pygments | 2.21.0 | BSD-2-Clause |
+| pyserial | 3.5 | BSD. The wheel has no licence file |
+| PyYAML | 6.0.3 | MIT |
+| reedsolo | 1.7.0 | Unlicense or MIT-0 |
+| rich | 15.0.0 | MIT |
+| rich-click | 1.9.9 | MIT |
+
+Two points are open for a signing or licence review. The CPython package includes Microsoft's Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`), which is redistributable but not open source. PSF-2.0, declared by bitarray, is not marked OSI-approved in the SPDX list, although the full Python licence that contains it (Python-2.0) is.
+
+setuptools 84.0.0 (MIT) only builds the esptool wheel and is not shipped.
+
 ## Distribution boundary
 
 There is no accepted signed installer, production firmware bundle or self-contained runtime distribution in this foundation. Consequently no completed package-specific third-party notice inventory, reproducible-binary equality or legal release clearance is claimed. Before an authorized LUF-0011a package/distribution operation, bind the actual chosen bytes, embedded/runtime dependencies, licenses/notices and branding decision to that existing release record. Retain their original notices and repository visibility; do not publish private keys or raw recovery material to close an inventory gap.
